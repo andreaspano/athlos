@@ -743,6 +743,13 @@ giro della domenica non le usa: nessuna e' in `WEEK_SECTIONS`, e i frammenti
 di `summary/02.weekly/` li scrivono ancora gli agenti di Claude. Il banco
 della settimana e il passaggio in produzione sono il todo 102.
 
+**Il banco le misura** (todo 102): `make bench_tune WEEKLY=1 DRY=1` gira sul
+periodo della settimana — i lunedi' di `summary/02.weekly/` come corpus, le
+quattro spezzate `w_*` come sezioni — contro le **16 settimane** che Claude ha
+scritto fra il 3 agosto e il 16 novembre, che sono 64 testi bersaglio. Quello
+che cambia fra i due periodi sta in `bench_tune.Bench`, e la cartella e il
+passo vengono dal registro delle sezioni invece di essere riscritti.
+
 Tre differenze rispetto al giorno, che sono la ragione per cui quei prompt
 sono scritti e non tradotti: un valore e' la **media dei sette giorni**, una
 fascia e' fatta di **settimane** e non di giorni, e la Load legge i **minuti

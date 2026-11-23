@@ -108,18 +108,28 @@ def fingerprint(repo_root: Path, section: "ollama.Split") -> str:
     return digest[:_FINGERPRINT_CHARS]
 
 
-def claude_text(summary_dir: Path, day: date, section: "ollama.Split") -> str | None:
-    """Il frammento che l'agente di Claude ha scritto per quel giorno e quella
+def claude_text(
+    summary_dir: Path, day: date, section: "ollama.Split", folder: str = "01.daily"
+) -> str | None:
+    """Il frammento che l'agente di Claude ha scritto per quel periodo e quella
     sezione, cioe' **il bersaglio**.
 
     Il nome del file viene dal titolo della sezione e non dalla chiave, perche'
     `health` e `health_split` sono la stessa sezione chiesta in due modi e il
-    frammento di Claude e' uno: `summary/01.daily/<giorno>/health.md`.
+    frammento di Claude e' uno: `summary/01.daily/<giorno>/health.md`. E per lo
+    stesso motivo il titolo basta anche alla settimana, dove la spezzata si
+    chiama `w_health_split` e il frammento si chiama ancora `health.md`.
 
-    `None` quando non c'e' o e' vuoto — un giorno senza report non e' un
+    `folder` e' la cartella del periodo (`sections.Report.folder`): il giorno
+    di default, perche' il banco e' nato suo, e `02.weekly` per la settimana
+    (todo 102). **Non si indovina dalla chiave**: un `w_` in testa che decide
+    in che cartella si legge sarebbe una convenzione muta, e il registro quel
+    dato ce l'ha scritto.
+
+    `None` quando non c'e' o e' vuoto — un periodo senza report non e' un
     guasto, e` _fragment_path` in `app.py` tratta lo zero byte come assente per
     la stessa ragione."""
-    path = Path(summary_dir) / "01.daily" / day.isoformat() / f"{section.title.lower()}.md"
+    path = Path(summary_dir) / folder / day.isoformat() / f"{section.title.lower()}.md"
     if not path.exists():
         return None
     text = path.read_text(encoding="utf-8").strip()

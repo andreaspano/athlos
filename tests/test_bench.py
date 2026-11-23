@@ -837,3 +837,108 @@ def test_the_two_dates_are_the_same_decision():
     from training.api import sections
 
     assert bench_tune.CORPUS_TO == sections.LOCAL_FROM - timedelta(days=1)
+
+
+# --- Il banco della settimana (todo 102) ---
+
+
+class TestWeeklyBench:
+    """Il banco era solo del giorno: `_facts_of` chiamava `daily_payload`
+    scritto a mano e il corpus erano giorni di `summary/01.daily/`. Quello che
+    cambia fra i due periodi sta tutto in `Bench`."""
+
+    def test_the_two_periods_are_the_two_registries(self):
+        """La cartella e il passo non si riscrivono: vengono da
+        `sections.DAILY` e `sections.WEEKLY`, che li hanno gia'."""
+        assert bench_tune.DAILY_BENCH.folder == "01.daily"
+        assert bench_tune.WEEKLY_BENCH.folder == "02.weekly"
+        assert bench_tune.DAILY_BENCH.step.days == 1
+        assert bench_tune.WEEKLY_BENCH.step.days == 7
+
+    def test_the_weekly_sections_are_the_four_split_ones(self):
+        assert bench_tune.WEEKLY_BENCH.sections == (
+            "w_health_split",
+            "w_load_split",
+            "w_recovery_split",
+            "w_fitness_split",
+        )
+        assert set(bench_tune.WEEKLY_BENCH.sections) <= set(ollama.SECTIONS)
+
+    def test_the_weekly_corpus_is_mondays(self):
+        """Sette giorni di passo, non uno: un corpus di date in mezzo alla
+        settimana farebbe cercare a `claude_text` cartelle che non ci sono."""
+        weeks = bench_tune.corpus(date(2026, 11, 2), date(2026, 11, 16), bench_tune.WEEKLY_BENCH)
+        assert weeks == [date(2026, 11, 2), date(2026, 11, 9), date(2026, 11, 16)]
+        assert all(w.weekday() == 0 for w in weeks)
+
+    def test_the_sixteen_weeks_of_the_corpus(self):
+        """Le settimane che Claude ha scritto: 16, e quattro card l'una fanno
+        i 64 testi bersaglio — lo stesso ordine di grandezza dei 104 del
+        giorno."""
+        weeks = bench_tune.corpus(
+            bench_tune.WEEK_CORPUS_FROM, bench_tune.WEEK_CORPUS_TO, bench_tune.WEEKLY_BENCH
+        )
+        assert len(weeks) == 16
+        assert len(weeks) * len(bench_tune.WEEKLY_BENCH.sections) == 64
+
+    def test_the_weekly_target_stops_where_claude_stops(self):
+        """La stessa ragione di `CORPUS_TO` per il giorno: oltre quella riga il
+        frammento non e' piu' di Claude e il banco misurerebbe ollama contro
+        se stesso. Finche' la Week e' di Claude la data e' l'ultima settimana
+        chiusa, e il giorno in cui `WEEK_LOCAL_FROM` esistera' va congelata al
+        lunedi' prima."""
+        detto = []
+        dentro = date(2026, 11, 9)
+        assert bench_tune.bounded(dentro, say=detto.append, period=bench_tune.WEEKLY_BENCH) == dentro
+        assert not detto
+        oltre = date(2026, 12, 7)
+        assert (
+            bench_tune.bounded(oltre, say=detto.append, period=bench_tune.WEEKLY_BENCH)
+            == bench_tune.WEEK_CORPUS_TO
+        )
+        assert detto, "e quando taglia lo dice"
+
+    def test_the_target_is_read_from_the_weekly_folder(self, tmp_path):
+        """Il titolo basta anche alla settimana: la spezzata si chiama
+        `w_health_split` e il frammento si chiama ancora `health.md`."""
+        folder = tmp_path / "02.weekly" / "2026-11-16"
+        folder.mkdir(parents=True)
+        (folder / "health.md").write_text("il bersaglio della settimana")
+        got = bench.claude_text(
+            tmp_path, date(2026, 11, 16), ollama.SECTIONS["w_health_split"], "02.weekly"
+        )
+        assert got == "il bersaglio della settimana"
+        # E nella cartella del giorno non c'e' niente: la cartella non si
+        # indovina dalla chiave.
+        assert (
+            bench.claude_text(
+                tmp_path, date(2026, 11, 16), ollama.SECTIONS["w_health_split"]
+            )
+            is None
+        )
+
+    def test_the_facts_come_from_the_one_dispatcher(self, monkeypatch):
+        """`Bench.facts_of` non riscrive lo smistamento: chiama
+        `refresh._facts`, che e' la stessa funzione che prepara i fatti per
+        gli agenti. Due dispatch sarebbero due verita' sul payload."""
+        from training.api import refresh
+        from training.api.sections import WEEKLY
+
+        seen = {}
+
+        def fake(kind, subject, data_dir):
+            seen["kind"] = kind
+            seen["subject"] = subject
+            return {"week": {"start": "2026-11-16"}}
+
+        monkeypatch.setattr(refresh, "_facts", fake)
+        monkeypatch.setattr(
+            "training.api.plans.load_week_plan", lambda summary_dir, day: None
+        )
+        payload, week = bench_tune.WEEKLY_BENCH.facts_of(
+            date(2026, 11, 16), Path("/data"), Path("/summary")
+        )
+        assert seen["kind"] is WEEKLY
+        assert seen["subject"] == date(2026, 11, 16)
+        assert payload["week"]["start"] == "2026-11-16"
+        assert week is None

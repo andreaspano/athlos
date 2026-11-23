@@ -1,5 +1,5 @@
 ---
-status: todo
+status: failed
 ---
 
 # La settimana di casa in produzione, e il banco che la autorizza
@@ -91,3 +91,77 @@ llama. Quelli gia' sul disco restano di Claude e non si toccano: e' il
 mestiere della data del punto 3, ed e' anche quello che tiene in vita il
 corpus del punto 1. Un revert del codice non riscrive i frammenti che llama
 avra' gia' scritto — per tornare indietro su una settimana va rifatta.
+
+---
+
+## Il banco c'e', e dice no (23 novembre 2026)
+
+**Il punto 1 e' fatto e il punto 2 no, perche' il cancello del punto 2 ha
+risposto.** Non e' un guasto: e' il todo che funziona come era scritto —
+«solo se il banco dice di si'».
+
+### Quello che il punto 1 ha portato
+
+`bench_tune.Bench` tiene le quattro cose per cui il giorno e la settimana
+sono diversi, e la cartella e il passo vengono da `sections.DAILY` /
+`WEEKLY` invece di essere riscritti. `Bench.facts_of` chiama
+`refresh._facts`, cioe' **lo smistamento che c'era gia'**. Il corpus sono i
+lunedi', `WEEK_CORPUS_FROM`/`WEEK_CORPUS_TO` sono il 3 agosto e il 16
+novembre, e `claude_text` legge la cartella del periodo invece di
+`01.daily` scritto a mano. Si lancia con `make bench_tune WEEKLY=1`.
+
+**L'allineamento paragrafo-pezzo era da verificare e si e' verificato da
+se'**: il controllo «numeri nello stesso paragrafo» morde solo quando un
+paragrafo e' stato appaiato al suo pezzo, e ha morso 85 volte. Se
+`ollama.asked` non avesse allineato, quel numero sarebbe zero.
+
+### Il numero
+
+| | testi | gravi | leggeri | punteggio |
+|---|---|---|---|---|
+| **Claude**, il pavimento | 64 | **16** | 2 | **0.259** |
+| **llama**, giorni di taratura | 40 | 1 | 54 | 0.430 |
+| **llama**, tenuti da parte | 24 | **0** | 40 | **0.500** |
+
+Per sezione: Health 0.281, Recovery 0.394, Fitness 0.562, Load 0.588.
+Per tipo: *numeri nello stesso paragrafo* 85, *parla di se'* 9, *persona
+sbagliata* 1.
+
+`0.500` contro `0.259`: **per la definizione che il banco usa — «gli errori
+di ollama non sono piu' di quelli di Claude» — la risposta e' no**, e il
+punto 2 non si fa.
+
+### Ma la forma degli errori e' rovesciata, e questa e' la decisione
+
+I 16 errori di Claude sono **gravi**: numeri che nei fatti non c'erano. I 94
+di llama sono **zero gravi sui tenuti da parte** e 85 volte lo stesso errore
+leggero — piu' di un numero in un paragrafo.
+
+Cioe': **llama non inventa niente e scrive troppi numeri; Claude ne scrive
+pochi e qualcuno lo inventa.** Il punteggio da' ragione a Claude, la natura
+degli errori darebbe ragione a llama. Il banco non sa pesare questa
+differenza, ed e' una cosa da decidere e non da calcolare.
+
+Tre strade, in ordine di quanto mi convincono:
+
+1. **Tarare, poi riaprire il cancello.** `make bench_tune WEEKLY=1` e' il
+   ciclo che macina esattamente questo: 85 occorrenze di **un solo** tipo di
+   errore sono il caso migliore per lui, e i prompt della settimana non sono
+   mai passati sotto un editor — sono stati scritti in una sera. Costa una
+   notte e non chiede nessuna decisione.
+2. **Rivedere il peso fra grave e leggero.** Se un numero inventato conta
+   come dieci «un numero di troppo», la settimana passerebbe. Ha senso — e
+   **cambia tutti i punteggi del giorno**, quindi e' una decisione tua e non
+   la prendo io.
+3. **Passare comunque**, sulla forza dello zero errori gravi. La sconsiglio:
+   una card della settimana sbagliata si vede per sette giorni, ed e' la
+   ragione per cui questo todo e' il secondo tempo e non il primo.
+
+### Una cosa in piu', trovata misurando
+
+Il buco di `bench_score._numbers` — guarda solo le cifre — **morde la
+settimana piu' del giorno**. Il paragrafo del sonno che il todo 101 ha
+scritto chiede la durata in parole (*seven hours and four minutes*), quindi
+il controllo «troppi numeri» su quel paragrafo non vede niente e quello
+«numero inventato» nemmeno. Gli 85 sono quindi un conto **per difetto**.
+Chiuderlo resta la decisione scritta sopra al punto 1.

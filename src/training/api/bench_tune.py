@@ -92,11 +92,13 @@ import shutil
 import subprocess
 import time
 from collections import Counter
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from training.api import bench, bench_score, ollama, refresh
+from training.api.sections import DAILY, WEEKLY, Report
 from training.garmin.files import write_text
 
 # Le sezioni che il ciclo tara di suo: **le quattro spezzate**.
@@ -136,6 +138,89 @@ CORPUS_FROM = date(2026, 10, 26)
 # 104 testi bersaglio, che restano sul disco e dentro ogni riga del quaderno.
 # Il ciclo ci gira sopra quanto si vuole; di giorni nuovi non ne arrivano.
 CORPUS_TO = date(2026, 11, 20)
+
+# --- La settimana (todo 102) ------------------------------------------------
+#
+# Il banco era solo del giorno: `_facts_of` chiamava `daily_payload` scritto a
+# mano e il corpus erano giorni di `summary/01.daily/`. Le quattro spezzate
+# della settimana (todo 101) hanno bisogno dello stesso banco sul loro
+# periodo, e **quello che cambia fra i due sta tutto in `Bench`**: un ciclo
+# solo, come `sections.Report` fa per l'orchestratore.
+
+WEEK_SECTIONS = ("w_health_split", "w_load_split", "w_recovery_split", "w_fitness_split")
+
+# Il primo lunedi' con un report della settimana sul disco. Prima non ce ne
+# sono: il bersaglio comincia da li'.
+WEEK_CORPUS_FROM = date(2026, 8, 3)
+
+# **E l'ultimo lunedi' scritto da Claude.** La Week non e' ancora passata al
+# modello di casa — e' il punto 2 di questo todo — quindi per adesso il
+# bersaglio arriva fino all'ultima settimana chiusa. Il giorno in cui
+# `WEEK_LOCAL_FROM` esistera', questa data va **congelata al lunedi' prima**,
+# per la ragione scritta accanto a `CORPUS_TO`: oltre quella riga il frammento
+# non e' piu' di Claude, e il banco starebbe misurando ollama contro se
+# stesso.
+WEEK_CORPUS_TO = date(2026, 11, 16)
+
+
+@dataclass(frozen=True)
+class Bench:
+    """Un periodo del banco: le quattro cose per cui il giorno e la settimana
+    sono diversi, e nient'altro.
+
+    E' lo stesso mestiere che `sections.Report` fa per l'orchestratore, e per
+    la stessa ragione: due cicli quasi uguali che divergono nel tempo sono il
+    modo sicuro di avere due difetti diversi. La cartella e il passo non si
+    riscrivono — si prendono dal registro delle sezioni, che li ha gia'."""
+
+    report: "Report"
+    """`sections.DAILY` o `sections.WEEKLY`: da qui vengono la cartella dei
+    frammenti, il passo del corpus e il modo di costruire i fatti."""
+    sections: "tuple[str, ...]"
+    """Le quattro chiavi di `ollama.SECTIONS` di questo periodo."""
+    corpus_from: date
+    corpus_to: date
+    what: str
+    """Come si chiamano i periodi nei messaggi: *giorni*, *settimane*."""
+
+    @property
+    def folder(self) -> str:
+        return self.report.folder
+
+    @property
+    def step(self) -> timedelta:
+        return self.report.step
+
+    def facts_of(self, subject: date, data_dir: Path, summary_dir: Path):
+        """I fatti del periodo e il piano della sua settimana.
+
+        Lo smistamento fra giorno e settimana **non si riscrive qui**: lo fa
+        gia' `refresh._facts`, che e' la stessa funzione che prepara i fatti
+        per gli agenti. Due dispatch sarebbero due verita' sul payload."""
+        from training.api.plans import load_week_plan
+
+        return (
+            refresh._facts(self.report, subject, data_dir),
+            load_week_plan(summary_dir, subject),
+        )
+
+
+DAILY_BENCH = Bench(
+    report=DAILY,
+    sections=DEFAULT_SECTIONS,
+    corpus_from=CORPUS_FROM,
+    corpus_to=CORPUS_TO,
+    what="giorni",
+)
+WEEKLY_BENCH = Bench(
+    report=WEEKLY,
+    sections=WEEK_SECTIONS,
+    corpus_from=WEEK_CORPUS_FROM,
+    corpus_to=WEEK_CORPUS_TO,
+    what="settimane",
+)
+PERIODS = {"daily": DAILY_BENCH, "weekly": WEEKLY_BENCH}
+
 
 # Un giorno su tre sta fuori dalla taratura. Deterministico e non gli ultimi
 # otto: in coda ci sarebbe dentro l'andamento del tempo, e il ciclo imparerebbe
@@ -185,7 +270,7 @@ def _say(message: str) -> None:
     print(message, flush=True)
 
 
-def bounded(end: date, say=_say) -> date:
+def bounded(end: date, say=_say, period: "Bench | None" = None) -> date:
     """L'ultimo giorno che si puo' misurare, che non e' sempre quello chiesto.
 
     Il bersaglio finisce dove Claude ha smesso di scrivere quelle quattro
@@ -197,17 +282,28 @@ def bounded(end: date, say=_say) -> date:
     **E quando taglia lo dice.** Un corpus che si accorcia in silenzio sembra
     il corpus che hai chiesto, e tutti i numeri che ne escono sembrano di
     venticinque giorni quando sono di venti."""
-    if end <= CORPUS_TO:
+    period = period or DAILY_BENCH
+    if end <= period.corpus_to:
         return end
     say(
-        f"il bersaglio finisce il {CORPUS_TO}: da li' in poi quei frammenti "
-        f"li scrive il modello di casa, non Claude. Mi fermo a {CORPUS_TO}."
+        f"il bersaglio finisce il {period.corpus_to}: da li' in poi quei frammenti "
+        f"li scrive il modello di casa, non Claude. Mi fermo a {period.corpus_to}."
     )
-    return CORPUS_TO
+    return period.corpus_to
 
 
-def corpus(start: date, end: date) -> "list[date]":
-    return [start + timedelta(n) for n in range((end - start).days + 1)]
+def corpus(start: date, end: date, period: "Bench | None" = None) -> "list[date]":
+    """I periodi del corpus, dal primo all'ultimo: i giorni, o i lunedi'.
+
+    Il passo e' quello del registro (`Report.step`), quindi la settimana non
+    ha una seconda funzione sua."""
+    period = period or DAILY_BENCH
+    step = period.step.days
+    out, current = [], start
+    while current <= end:
+        out.append(current)
+        current = current + timedelta(days=step)
+    return out
 
 
 def held_out(days: "list[date]") -> "set[date]":
@@ -217,14 +313,13 @@ def held_out(days: "list[date]") -> "set[date]":
     return {day for n, day in enumerate(days) if n % HELD_OUT_EVERY == 0}
 
 
-def _facts_of(day: date, data_dir: Path, summary_dir: Path):
-    """I fatti del giorno e il piano della sua settimana, una volta per
-    giorno: le sei sezioni li ritagliano dallo stesso payload, e rileggerlo sei
-    volte sarebbe sei volte lo stesso lavoro."""
-    from training.api.daily import daily_payload
-    from training.api.plans import load_week_plan
+def _facts_of(day: date, data_dir: Path, summary_dir: Path, period: "Bench | None" = None):
+    """I fatti del periodo e il piano della sua settimana, una volta per
+    periodo: le sezioni li ritagliano dallo stesso payload, e rileggerlo
+    quattro volte sarebbe quattro volte lo stesso lavoro.
 
-    return daily_payload(day, data_dir), load_week_plan(summary_dir, day)
+    Lo smistamento fra giorno e settimana sta in `Bench.facts_of`."""
+    return (period or DAILY_BENCH).facts_of(day, data_dir, summary_dir)
 
 
 def generate(
@@ -239,6 +334,7 @@ def generate(
     known: "list[dict[str, Any]]",
     model: str,
     say=_say,
+    period: "Bench | None" = None,
 ) -> "list[dict[str, Any]]":
     """Un giro di generazione: una riga per (giorno, sezione), col punteggio
     dentro.
@@ -252,15 +348,16 @@ def generate(
 
     Una riga riusata tiene i suoi `seconds`: sono il tempo della volta in cui
     e' stata scritta davvero, che e' l'unico che vuol dire qualcosa."""
+    period = period or DAILY_BENCH
     out = []
     prompts = {key: bench.fingerprint(repo_root, ollama.SECTIONS[key]) for key in sections}
     reused = 0
     for day in days:
-        payload, week = _facts_of(day, data_dir, summary_dir)
+        payload, week = _facts_of(day, data_dir, summary_dir, period)
         for key in sections:
             section = ollama.SECTIONS[key]
             facts = section.facts(payload, week)
-            claude = bench.claude_text(summary_dir, day, section)
+            claude = bench.claude_text(summary_dir, day, section, period.folder)
             old = bench.reusable(known, day, key, prompts[key], model)
             if old:
                 text, seconds = old["ollama"], old["seconds"]
@@ -339,7 +436,11 @@ def measure(rows: "list[dict[str, Any]]") -> "dict[str, Any]":
 
 
 def claude_floor(
-    days: "list[date]", repo_root: Path, data_dir: Path, summary_dir: Path
+    days: "list[date]",
+    repo_root: Path,
+    data_dir: Path,
+    summary_dir: Path,
+    period: "Bench | None" = None,
 ) -> "dict[str, Any]":
     """Il pavimento: quanto prendono i frammenti di Claude agli stessi
     controlli.
@@ -367,12 +468,13 @@ def claude_floor(
     bersaglio di una riga del quaderno. Quelli che mordono — i numeri
     inventati, i codici di Garmin, la persona sbagliata — guardano il testo
     intero e non cambiano."""
+    period = period or DAILY_BENCH
     totals = []
     for day in days:
-        payload, week = _facts_of(day, data_dir, summary_dir)
-        for key in DEFAULT_SECTIONS:
+        payload, week = _facts_of(day, data_dir, summary_dir, period)
+        for key in period.sections:
             section = ollama.SECTIONS[key]
-            text = bench.claude_text(summary_dir, day, section)
+            text = bench.claude_text(summary_dir, day, section, period.folder)
             if not text:
                 continue
             facts = section.facts(payload, week)
@@ -464,12 +566,21 @@ def _case(row: "dict[str, Any]") -> str:
 
 
 def editor_prompt(
-    summary: "dict[str, Any]", floor: "dict[str, Any]", rows: "list[dict[str, Any]]"
+    summary: "dict[str, Any]",
+    floor: "dict[str, Any]",
+    rows: "list[dict[str, Any]]",
+    period_what: str = "daily",
 ) -> str:
     """Il messaggio per l'agente che cambia i prompt.
 
     I casi sono **solo dei giorni di taratura**: quelli tenuti da parte servono
-    a misurare, e un editor che li vede li impara."""
+    a misurare, e un editor che li vede li impara.
+
+    `period_what` e' la parola che dice **di che report si tratta**, e scritta
+    a mano era "daily" (todo 102): l'editor della settimana si sarebbe messo a
+    correggere prompt che parlano di sette giorni credendoli di una mattina, e
+    la prima cosa che avrebbe "aggiustato" e' la riga che dice che il valore e'
+    una media."""
     # I peggiori **di ogni sezione**, e non del mucchio: il perche' sta accanto
     # a `WORST_PER_SECTION`. Ordinati per punteggio alla fine, cosi' l'editor
     # legge comunque il peggiore per primo.
@@ -483,7 +594,7 @@ def editor_prompt(
     cases = "\n".join(_case(r) for r in worst)
     return (
         "You are tuning the prompts of a local model so that it writes the sections of "
-        "a daily training report as well as the Claude agent does.\n\n"
+        f"a {period_what} training report as well as the Claude agent does.\n\n"
         "The prompts live in `.ollama/agents/`. **That directory is the only thing you "
         "may edit**, and the permission rules enforce it: the prompts in "
         "`.claude/agents/` are the target and must not change, and neither must any "
@@ -603,6 +714,7 @@ def tune(
     model: str,
     target: float | None = None,
     say=_say,
+    period: "Bench | None" = None,
 ) -> "dict[str, Any]":
     """Il ciclo. Rende la cronaca dei giri, e lascia i prompt al migliore.
 
@@ -617,9 +729,13 @@ def tune(
     fermato al giro 3 con la Recovery intatta e i suoi dodici. La soglia e'
     giusta come definizione di «simile a Claude», e smette di essere utile
     appena la si passa."""
+    period = period or DAILY_BENCH
     run = datetime.now().strftime("%Y-%m-%d-%H%M")
-    say(f"giro di taratura {run}: {len(days)} giorni, {len(sections)} sezioni, modello {model}")
-    floor = claude_floor(days, repo_root, data_dir, summary_dir)
+    say(
+        f"giro di taratura {run}: {len(days)} {period.what}, {len(sections)} sezioni, "
+        f"modello {model}"
+    )
+    floor = claude_floor(days, repo_root, data_dir, summary_dir, period)
     say(
         f"il pavimento (i frammenti di Claude): punteggio {floor['score']}, "
         f"{floor['hard']} errori gravi su {floor['texts']} testi"
@@ -646,6 +762,7 @@ def tune(
     rows = generate(
         run=run, iteration=0, days=days, sections=sections, repo_root=repo_root,
         data_dir=data_dir, summary_dir=summary_dir, known=[], model=model, say=say,
+        period=period,
     )
     if not rows:
         return {"run": run, "floor": floor, "history": [], "stopped": "nessun testo generato"}
@@ -673,7 +790,8 @@ def tune(
         say(f"\ngiro {number}: chiedo all'editor di cambiare una cosa")
         here = _snapshot_dir(data_dir, run, number)
         snapshot(repo_root, here)
-        done, said = edit(repo_root, data_dir, editor_prompt(best, floor, best_rows), say)
+        prompt = editor_prompt(best, floor, best_rows, period.report.name)
+        done, said = edit(repo_root, data_dir, prompt, say)
         if not done:
             stopped = f"l'editor non ce l'ha fatta: {said}"
             break
@@ -687,6 +805,7 @@ def tune(
         rows = generate(
             run=run, iteration=number, days=days, sections=sections, repo_root=repo_root,
             data_dir=data_dir, summary_dir=summary_dir, known=best_rows, model=model, say=say,
+            period=period,
         )
         bench.store(data_dir, rows)
         now = measure(rows)
@@ -736,7 +855,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Tara i prompt di ollama contro i frammenti di Claude."
     )
-    parser.add_argument("--from", dest="start", type=_day, default=CORPUS_FROM)
+    parser.add_argument(
+        "--weekly",
+        action="store_true",
+        help="il banco della settimana invece di quello del giorno (todo 102): "
+        "i lunedi' di `summary/02.weekly/` e le quattro spezzate `w_*`",
+    )
+    parser.add_argument("--from", dest="start", type=_day, default=None)
     parser.add_argument("--to", dest="end", type=_day, default=None)
     parser.add_argument("--iterations", type=int, default=12)
     parser.add_argument(
@@ -745,7 +870,11 @@ def main() -> None:
         default=None,
         help="la soglia sotto cui smettere; di suo il punteggio dei frammenti di Claude",
     )
-    parser.add_argument("--sections", default=",".join(DEFAULT_SECTIONS))
+    parser.add_argument(
+        "--sections",
+        default=None,
+        help="di suo le quattro spezzate del periodo scelto",
+    )
     parser.add_argument(
         "--dry-run",
         action="store_true",
@@ -763,11 +892,18 @@ def main() -> None:
     # Un giorno il cui frammento non c'e' ancora non e' un guasto: `claude_text`
     # rende `None`, la riga resta col solo testo del modello di casa, e il
     # termine di distanza va a zero perche' non c'e' un bersaglio.
-    end = bounded(args.end or date.today())
-    if args.start > end:
-        parser.error(f"non c'e' nessun giorno fra {args.start} e {end}")
-    days = corpus(args.start, end)
-    sections = tuple(s.strip() for s in args.sections.split(",") if s.strip())
+    period = WEEKLY_BENCH if args.weekly else DAILY_BENCH
+    # La settimana si misura sui lunedi': un `--to` in mezzo alla settimana
+    # darebbe un corpus di date che non sono inizi di periodo, e
+    # `claude_text` cercherebbe cartelle che non esistono.
+    last = args.end or date.today()
+    end = bounded(period.report.start_of(last), say=_say, period=period)
+    start = period.report.start_of(args.start) if args.start else period.corpus_from
+    if start > end:
+        parser.error(f"non c'e' nessun periodo fra {start} e {end}")
+    days = corpus(start, end, period)
+    chosen = args.sections or ",".join(period.sections)
+    sections = tuple(s.strip() for s in chosen.split(",") if s.strip())
     unknown = [s for s in sections if s not in ollama.SECTIONS]
     if unknown:
         parser.error(f"sezioni che non esistono: {', '.join(unknown)}")
@@ -776,8 +912,8 @@ def main() -> None:
     model = os.environ.get("ATHLOS_OLLAMA_MODEL", ollama.DEFAULT_MODEL)
 
     if args.dry_run:
-        floor = claude_floor(days, REPO_ROOT, DATA_DIR, SUMMARY_DIR)
-        print(f"pavimento di Claude: {floor}")
+        floor = claude_floor(days, REPO_ROOT, DATA_DIR, SUMMARY_DIR, period)
+        print(f"pavimento di Claude ({len(days)} {period.what}): {floor}")
         # **Le righe di un giro solo**, l'ultimo che c'e'. Mescolare giri
         # diversi vorrebbe dire mescolare due istanze del modello — il perche'
         # sta in `bench.reusable` — e una prova in bianco che da' un numero
@@ -791,18 +927,20 @@ def main() -> None:
         rows = generate(
             run="dry", iteration=0, days=days, sections=sections, repo_root=REPO_ROOT,
             data_dir=DATA_DIR, summary_dir=SUMMARY_DIR, known=known, model=model,
+            period=period,
         )
         now = measure(rows)
         print(f"\nmisura: {now['train']} / tenuti da parte {now['held']}")
         print(f"per sezione: {now['by_section']}")
         print(f"per errore: {now['by_fault']}")
         print("\n--- il messaggio che andrebbe all'editor ---\n")
-        print(editor_prompt(now, floor, rows))
+        print(editor_prompt(now, floor, rows, period.report.name))
         raise SystemExit(0)
 
     tally = tune(
         days=days, sections=sections, iterations=args.iterations, repo_root=REPO_ROOT,
         data_dir=DATA_DIR, summary_dir=SUMMARY_DIR, model=model, target=args.target,
+        period=period,
     )
     raise SystemExit(0 if tally["history"] else 1)
 
