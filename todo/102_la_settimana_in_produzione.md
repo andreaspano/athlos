@@ -144,11 +144,9 @@ differenza, ed e' una cosa da decidere e non da calcolare.
 
 Tre strade, in ordine di quanto mi convincono:
 
-1. **Tarare, poi riaprire il cancello.** `make bench_tune WEEKLY=1` e' il
-   ciclo che macina esattamente questo: 85 occorrenze di **un solo** tipo di
-   errore sono il caso migliore per lui, e i prompt della settimana non sono
-   mai passati sotto un editor — sono stati scritti in una sera. Costa una
-   notte e non chiede nessuna decisione.
+1. **Tarare, poi riaprire il cancello** — ma non col recinto di adesso: vedi
+   la sezione qui sotto, il ciclo e' stato lanciato e il risultato cambia
+   questa raccomandazione.
 2. **Rivedere il peso fra grave e leggero.** Se un numero inventato conta
    come dieci «un numero di troppo», la settimana passerebbe. Ha senso — e
    **cambia tutti i punteggi del giorno**, quindi e' una decisione tua e non
@@ -165,3 +163,58 @@ scritto chiede la durata in parole (*seven hours and four minutes*), quindi
 il controllo «troppi numeri» su quel paragrafo non vede niente e quello
 «numero inventato» nemmeno. Gli 85 sono quindi un conto **per difetto**.
 Chiuderlo resta la decisione scritta sopra al punto 1.
+
+## Il ciclo e' stato lanciato, e ha trovato un guasto nel recinto
+
+`make bench_tune WEEKLY=1`, giro `2026-11-23-2113`, quattro giri prima di
+fermarsi per tre senza miglioramenti.
+
+| giro | taratura | tenuti da parte | gravi | esito |
+|---|---|---|---|---|
+| 0 | 0.43 | 0.500 | 1 | la partenza |
+| 1 | 0.43 | **0.438** | 1 | **tenuto** |
+| 2 | 0.51 | 0.579 | 10 | respinto |
+| 3 | 0.49 | 0.458 | 6 | respinto |
+| 4 | 0.46 | 0.442 | 5 | respinto |
+
+Da 0.500 a 0.438 in un giro, poi niente. **Il pavimento resta 0.259 e il
+cancello resta chiuso.**
+
+Ma la cosa che conta non e' quel numero: **tutti e quattro i cambi
+dell'editor hanno toccato `_style.md`**, e nessuno ha toccato un file della
+settimana. `_style.md` e' il file che si attacca al prompt di **tutte e
+otto** le sezioni, le quattro del giorno comprese, e questo giro misurava
+solo la settimana.
+
+Il cambio del giro 1 — «Few numbers» diventato «One number to a paragraph» —
+e' stato misurato anche sul giorno, su nove giorni e sulle stesse quattro
+sezioni:
+
+| | taratura | tenuti da parte | gravi | leggeri | Fitness |
+|---|---|---|---|---|---|
+| **con** il cambio | 0.208 | 0.100 | 2 | 10 | 0.556 |
+| **senza** (com'era) | 0.142 | 0.075 | 1 | 8 | 0.344 |
+
+**Peggiora il giorno su ogni colonna.** Il ciclo l'ha tenuto perche' sulla
+settimana guadagnava, e del giorno non sapeva niente: ha ottimizzato un file
+condiviso contro un corpus solo. Il cambio e' stato rimesso a posto —
+`_style.md` sul disco e' quello di prima — e resta nello scatto del giro
+(`bench/tuning/2026-11-23-2113/`) per chi lo volesse rileggere.
+
+### Quindi, prima di rilanciare il ciclo sulla settimana
+
+**Il recinto dell'editor va stretto.** Oggi gli si da' `.ollama/agents/` e li'
+dentro c'e' anche il file di tutti: tarare la settimana puo' guastare il
+giorno senza che niente lo dica, ed e' appena successo. Due modi, e il primo
+e' quello che consiglio:
+
+- **l'editor della settimana vede solo le sue cartelle** (`w*_split/`), e
+  `_style.md` resta fuori dai file modificabili. Una riga nel recinto dei
+  permessi di `edit()`;
+- oppure **il ciclo misura tutti e due i corpus** e tiene un cambio solo se
+  nessuno dei due peggiora. E' piu' giusto e costa il doppio del tempo per
+  giro.
+
+Finche' non c'e' una delle due, `make bench_tune WEEKLY=1` **non va
+rilanciato**: il giro che ne esce puo' sembrare un progresso e portarsi
+dietro una regressione nel report che si legge ogni mattina.
