@@ -486,7 +486,7 @@ def _run(bench_world, monkeypatch, *, text_after: str, text_before: str, iterati
     def fake_ollama(section, day, payload, repo_root, week=None):
         return (text_after if state["edited"] else text_before), "finto:1b"
 
-    def fake_editor(repo_root, data_dir, prompt, say=print):
+    def fake_editor(repo_root, data_dir, prompt, say=print, dirs=("",)):
         state["edited"] = True
         (repo / ".ollama" / "agents" / "01_health_split" / "_verdict.md").write_text("IL PROMPT NUOVO")
         return True, "ho cambiato 01_health_split/_verdict.md"
@@ -942,3 +942,48 @@ class TestWeeklyBench:
         assert seen["subject"] == date(2026, 11, 16)
         assert payload["week"]["start"] == "2026-11-16"
         assert week is None
+
+
+class TestTheEditorFence:
+    """Il recinto dell'editor, per periodo (todo 102).
+
+    Il giro della settimana del 23 novembre 2026 ha cambiato `_style.md`
+    quattro volte su quattro: guadagnava sulla settimana e peggiorava il
+    giorno, perche' quel file lo leggono tutte e otto le sezioni e il giro ne
+    misurava quattro."""
+
+    def test_the_week_may_touch_only_its_own_folders(self):
+        assert bench_tune.WEEKLY_BENCH.editable() == (
+            "w1_health_split",
+            "w2_load_split",
+            "w3_recovery_split",
+            "w4_fitness_split",
+        )
+
+    def test_the_shared_style_is_out_of_the_week_s_reach(self):
+        """La riga che conta: `_style.md` sta in `.ollama/agents/` e non in
+        nessuna delle quattro cartelle, quindi nessuna regola lo copre."""
+        assert "" not in bench_tune.WEEKLY_BENCH.editable(), "la cartella intera no"
+        assert all("_style" not in d for d in bench_tune.WEEKLY_BENCH.editable())
+
+    def test_the_day_keeps_the_whole_directory(self):
+        """E non e' una simmetria mancata: il giro del giorno decide sulla
+        misura del giorno, quindi quel file lo puo' cambiare."""
+        assert bench_tune.DAILY_BENCH.editable() == ("",)
+
+    def test_the_folders_are_derived_from_the_prompts(self):
+        """Ricavate da `bench.prompt_files`, non elencate: un pezzo nuovo in
+        una cartella nuova entra nel recinto da se'."""
+        for key in bench_tune.WEEKLY_BENCH.sections:
+            section = ollama.SECTIONS[key]
+            for name in bench.prompt_files(section):
+                assert name.split("/")[0] in bench_tune.WEEKLY_BENCH.editable(), name
+
+    def test_what_the_editor_is_told_matches_what_it_may_do(self):
+        """Un recinto a parole piu' largo di quello dei permessi fa spendere
+        un giro — dieci minuti — su una modifica che viene rifiutata."""
+        said = bench_tune._fence(bench_tune.WEEKLY_BENCH.editable())
+        for folder in bench_tune.WEEKLY_BENCH.editable():
+            assert folder in said
+        assert "_style.md` is not yours" in said
+        assert "whole directory" in bench_tune._fence(bench_tune.DAILY_BENCH.editable())

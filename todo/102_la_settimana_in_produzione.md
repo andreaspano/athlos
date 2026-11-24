@@ -218,3 +218,49 @@ e' quello che consiglio:
 Finche' non c'e' una delle due, `make bench_tune WEEKLY=1` **non va
 rilanciato**: il giro che ne esce puo' sembrare un progresso e portarsi
 dietro una regressione nel report che si legge ogni mattina.
+
+## Il recinto, e il ciclo rifatto (24 novembre 2026)
+
+`Bench.editable()` dice **quali cartelle di `.ollama/agents/` l'editor di
+quel periodo puo' cambiare**, e si ricava dai prompt delle sue sezioni
+(`bench.prompt_files`) invece di essere elencata. Il giorno ha tutta la
+cartella, `_style.md` compreso, e resta com'era: il giro del giorno decide
+sulla misura del giorno, quindi quel file lo puo' cambiare. La settimana ha
+solo le sue quattro. `_fence()` lo dice anche a parole nel messaggio
+all'editor, perche' un recinto raccontato piu' largo di quello dei permessi
+fa spendere dieci minuti su una modifica che viene rifiutata.
+
+Ciclo rifatto: giro `2026-11-24-1044`, dodici giri, fermato per tre senza
+miglioramenti.
+
+| giro | taratura | tenuti da parte | gravi | file toccato | esito |
+|---|---|---|---|---|---|
+| 0 | 0.430 | 0.450 | 1 | — | la partenza |
+| 3 | 0.445 | 0.438 | 1 | `w2_load_split/_measure.md` | tenuto |
+| 4 | 0.438 | 0.425 | 1 | `w3_recovery_split/_measure.md` | tenuto |
+| 5 | 0.385 | 0.375 | 1 | `w4_fitness_split/_threshold.md` | tenuto |
+| **8** | **0.340** | **0.362** | 1 | `w2_load_split/_measure.md` | **il migliore** |
+
+**Da 0.450 a 0.362.** Il pavimento e' 0.259, quindi **il cancello resta
+chiuso e il punto 2 non si fa** — ma lo scarto si e' quasi dimezzato, da
++0.191 a +0.103, e gli errori gravi sono rimasti **uno** in tutti e dodici i
+giri: llama continua a non inventare niente.
+
+**Il recinto ha tenuto: undici modifiche su undici dentro le cartelle della
+settimana**, nessuna a `_style.md`. Cinque a `w2_load_split/_measure.md` —
+la Load era la sezione peggiore, 0.588 — e tre a `w4_fitness_split/vo2max.md`.
+La Health non e' stata toccata mai, che era gia' la migliore.
+
+E che il giorno non si sia mosso **non e' una deduzione, e' un'impronta**:
+`bench.fingerprint` e' lo hash di quello che il modello legge davvero,
+`_style.md` compreso, e le quattro del giorno sono identiche prima e dopo
+(`006541e03acf`, `0dfef58fc742`, `25d3b228eff5`, `c436a6f302da`). Cambiate
+solo tre delle quattro della settimana. Niente da rimisurare.
+
+### Che cosa resta
+
+Il cancello. 0.362 contro 0.259 con un errore grave solo da una parte e
+sedici dall'altra: la decisione del peso fra grave e leggero — la strada 2
+qui sopra — e' quella che ha ancora senso, ed e' tua. Rilanciare il ciclo
+sulla settimana ora e' sicuro ma rende poco: tre giri su dodici hanno
+guadagnato e gli ultimi quattro niente.

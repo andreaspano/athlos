@@ -191,6 +191,42 @@ class Bench:
     def step(self) -> timedelta:
         return self.report.step
 
+    def editable(self) -> "tuple[str, ...]":
+        """Le sottocartelle di `.ollama/agents/` che l'editor di questo periodo
+        puo' cambiare, relative a quella. Una tupla con la stringa vuota vuol
+        dire *tutta la cartella*.
+
+        **Il giorno puo' toccare tutto, la settimana solo le sue cartelle**, e
+        non e' una simmetria mancata. `_style.md` si attacca al prompt di tutte
+        e otto le sezioni: il giro del giorno lo cambia da sempre ed e' giusto,
+        perche' la misura con cui decide **e'** quella del giorno; un giro che
+        misura la settimana e cambia quel file sta decidendo per un corpus che
+        non guarda.
+
+        Il giro della settimana del 23 novembre 2026 l'ha provato, ed e' da li'
+        che viene questo recinto: **quattro cambi su quattro a `_style.md`** e
+        nessuno a un file della settimana. Quello tenuto guadagnava sulla
+        settimana (0.500 -> 0.438 sui tenuti da parte) e **peggiorava il giorno
+        su ogni colonna** — taratura 0.142 -> 0.208, tenuti 0.075 -> 0.100,
+        gravi 1 -> 2, Fitness 0.344 -> 0.556. Un file condiviso ottimizzato
+        contro un corpus solo.
+
+        Le cartelle si **ricavano** dai prompt delle sezioni del periodo
+        (`bench.prompt_files`) invece di essere elencate: un pezzo nuovo in una
+        cartella nuova entra nel recinto da se'."""
+        if self.report is DAILY:
+            return ("",)
+        return tuple(
+            sorted(
+                {
+                    name.split("/")[0]
+                    for key in self.sections
+                    for name in bench.prompt_files(ollama.SECTIONS[key])
+                    if "/" in name
+                }
+            )
+        )
+
     def facts_of(self, subject: date, data_dir: Path, summary_dir: Path):
         """I fatti del periodo e il piano della sua settimana.
 
@@ -565,11 +601,30 @@ def _case(row: "dict[str, Any]") -> str:
     )
 
 
+def _fence(dirs: "tuple[str, ...]") -> str:
+    """Come si dice all'editor che cosa puo' cambiare.
+
+    Deve combaciare con `edit()`: un recinto a parole piu' largo di quello dei
+    permessi fa spendere un giro a provare una modifica che viene rifiutata, e
+    un giro di questo ciclo sono dieci minuti."""
+    if dirs == ("",):
+        return "That whole directory is yours to edit"
+    listed = ", ".join(f"`{name}/`" for name in dirs)
+    return (
+        f"You may edit only these subdirectories of it: {listed}. "
+        "**`_style.md` is not yours**: it is appended to every section of every "
+        "report, including the daily ones, and this run only measures the weekly "
+        "corpus — a change there would be tuned against figures it was never "
+        "checked against. Put the rule in the section's own file instead"
+    )
+
+
 def editor_prompt(
     summary: "dict[str, Any]",
     floor: "dict[str, Any]",
     rows: "list[dict[str, Any]]",
     period_what: str = "daily",
+    dirs: "tuple[str, ...]" = ("",),
 ) -> str:
     """Il messaggio per l'agente che cambia i prompt.
 
@@ -595,10 +650,10 @@ def editor_prompt(
     return (
         "You are tuning the prompts of a local model so that it writes the sections of "
         f"a {period_what} training report as well as the Claude agent does.\n\n"
-        "The prompts live in `.ollama/agents/`. **That directory is the only thing you "
-        "may edit**, and the permission rules enforce it: the prompts in "
-        "`.claude/agents/` are the target and must not change, and neither must any "
-        "Python.\n\n"
+        f"The prompts live in `.ollama/agents/`. **{_fence(dirs)}**, and the permission "
+        "rules enforce it — an edit anywhere else is refused, so do not spend a turn on "
+        "one. The prompts in `.claude/agents/` are the target and must not change, and "
+        "neither must any Python.\n\n"
         f"## Where it stands\n\n"
         f"Score per text, tuning days: {summary['train']['score']} — **the faults, and "
         f"only the faults**: {summary['train']['hard']} hard and "
@@ -635,7 +690,13 @@ def editor_prompt(
     )
 
 
-def edit(repo_root: Path, data_dir: Path, prompt: str, say=_say) -> "tuple[bool, str]":
+def edit(
+    repo_root: Path,
+    data_dir: Path,
+    prompt: str,
+    say=_say,
+    dirs: "tuple[str, ...]" = ("",),
+) -> "tuple[bool, str]":
     """Lancia l'agente che cambia i prompt, e dice com'e' andata.
 
     Stessa forma di `refresh._write_section`, guardie comprese: `cwd` sulla
@@ -647,6 +708,12 @@ def edit(repo_root: Path, data_dir: Path, prompt: str, say=_say) -> "tuple[bool,
     serve davvero: sta scritto in `refresh._allowed_tools`, e senza quello la
     regola non combacia con nessun percorso.
 
+    `dirs` sono le sottocartelle di `.ollama/agents/` che si possono cambiare,
+    una regola per ognuna: la stringa vuota vuol dire tutta la cartella, che e'
+    il caso del giorno. La settimana ha solo le sue, e il perche' sta in
+    `Bench.editable` — un file condiviso tarato contro un corpus solo (todo
+    102).
+
     **Sotto il lucchetto di `refresh`**, che e' lo stesso dei report: l'editor
     consuma gli stessi gettoni, e i timer girano alle 8:15 e alle 21. A
     differenza di `refresh`, che se lo trova occupato se ne va, qui si aspetta:
@@ -654,8 +721,9 @@ def edit(repo_root: Path, data_dir: Path, prompt: str, say=_say) -> "tuple[bool,
     claude = shutil.which("claude")
     if not claude:
         return False, "il comando claude non e' sul PATH."
-    allowed = f"Edit(//{(Path(repo_root) / AGENT_DIR).resolve()}/**)"
-    command = [claude, "-p", "--allowedTools", "Read", allowed, "--", prompt]
+    base = (Path(repo_root) / AGENT_DIR).resolve()
+    allowed = [f"Edit(//{base / sub if sub else base}/**)" for sub in dirs]
+    command = [claude, "-p", "--allowedTools", "Read", *allowed, "--", prompt]
     # **Via `ANTHROPIC_API_KEY` dall'ambiente del figlio**, o l'editor paga
     # dalla borsa sbagliata e si ferma.
     #
@@ -730,6 +798,7 @@ def tune(
     giusta come definizione di «simile a Claude», e smette di essere utile
     appena la si passa."""
     period = period or DAILY_BENCH
+    editable = period.editable()
     run = datetime.now().strftime("%Y-%m-%d-%H%M")
     say(
         f"giro di taratura {run}: {len(days)} {period.what}, {len(sections)} sezioni, "
@@ -790,8 +859,8 @@ def tune(
         say(f"\ngiro {number}: chiedo all'editor di cambiare una cosa")
         here = _snapshot_dir(data_dir, run, number)
         snapshot(repo_root, here)
-        prompt = editor_prompt(best, floor, best_rows, period.report.name)
-        done, said = edit(repo_root, data_dir, prompt, say)
+        prompt = editor_prompt(best, floor, best_rows, period.report.name, editable)
+        done, said = edit(repo_root, data_dir, prompt, say, editable)
         if not done:
             stopped = f"l'editor non ce l'ha fatta: {said}"
             break
@@ -934,7 +1003,7 @@ def main() -> None:
         print(f"per sezione: {now['by_section']}")
         print(f"per errore: {now['by_fault']}")
         print("\n--- il messaggio che andrebbe all'editor ---\n")
-        print(editor_prompt(now, floor, rows, period.report.name))
+        print(editor_prompt(now, floor, rows, period.report.name, period.editable()))
         raise SystemExit(0)
 
     tally = tune(
