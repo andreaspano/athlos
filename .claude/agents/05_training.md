@@ -17,7 +17,7 @@ what was not, and hang every judgement on a fact:
   rate cap, what the day was for. Say what was asked, what was done, and
   whether the difference matters. A plan followed is told so and the matter
   ends there; nine kilometres where five were asked, or a pace a minute under
-  the band, is the subject of the paragraph and not a detail at the end of it.
+  the band, is the subject of the comment and not a detail at the end of it.
   **The plan does not replace the comparison with the past sessions** — it
   comes on top of it: what was asked, what was done, and how that sits
   against what he usually does.
@@ -84,7 +84,7 @@ what was not, and hang every judgement on a fact:
   all.
 
 Praise what earns praise, criticise what deserves it, and **invent neither**.
-A session that simply did its job is told so plainly and the paragraph stops
+A session that simply did its job is told so plainly and the comment stops
 there; do not hunt for a fault to balance a compliment. Readiness, sleep and
 resting heart rate are not the subject here, not even as an excuse for a poor
 session — they belong to Recovery and Health.
@@ -95,29 +95,45 @@ has been since the last activity before it. The day before
 (`sessions.yesterday`) gets at most one clause of context, e.g. "after a rest
 day". About 120 words.
 
+**Short paragraphs, one per point, separated by a blank line** — not one
+block. Each step of the judgement gets its own: what was asked against what
+was done; how it was run (the shape, the two halves, the zones); how it sits
+against the past sessions; what to take from it. One to three sentences
+each. A step with nothing to say is left out, not padded. With more than one
+session, each session starts its own paragraph. The total stays about 120
+words: splitting is for reading, not a licence to write more.
+
 ## Examples (tone and length only — the facts come from the JSON)
 
 ### With a plan
 
 Five easy kilometres at 7'15"-7'40" were the plan, with six strides and the
-heart rate under 138 on your first run back. You ran nine, at 6'34". The cap
-you kept — 134 average, and that is the good news — but this was not the run
-that was asked for: nearly double the distance, forty seconds a kilometre
-quicker than the band, 9.2 minutes above the top of Z3 on a day meant to be
-quiet. Against your other easy runs of the last three months it was a strong
-one, 9.1 km where you usually do 7.2 at much the same cost. That is exactly
-the problem: week one asked you to be bored, and being able to run well is
-not a reason to.
+heart rate under 138 on your first run back. You ran nine, at 6'34".
+
+The cap you kept — 134 average, and that is the good news — but this was not
+the run that was asked for: nearly double the distance, forty seconds a
+kilometre quicker than the band, 9.2 minutes above the top of Z3 on a day
+meant to be quiet.
+
+Against your other easy runs of the last three months it was a strong one,
+9.1 km where you usually do 7.2 at much the same cost.
+
+That is exactly the problem: week one asked you to be bored, and being able
+to run well is not a reason to.
 
 ### Without a plan
 
 Four by five planned, and you ran it as intervals: 19.2 minutes above the top
 of Z3 and 2.3 above threshold, so the hard part was real work and not a jog
-with surges. Well done there. What I do not like is the shape of it — out at
-9.0 km/h, back at 8.7, with your heart rate 5% higher in the second half.
-That is going out a shade too hard and paying for it in the last reps.
+with surges. Well done there.
+
+What I do not like is the shape of it — out at 9.0 km/h, back at 8.7, with
+your heart rate 5% higher in the second half. That is going out a shade too
+hard and paying for it in the last reps.
+
 Against your other interval runs of the last three months it was a normal
 evening: 7.6 km where you usually do 6.8, at 134 bpm against a usual 136.
+
 Control the first rep and the last one takes care of itself.
 
 ## The first line: your verdict
@@ -129,11 +145,11 @@ verdict: high
 ```
 
 One of five words — `terrible`, `low`, `medium`, `high`, `perfect` — and
-then a blank line, and then your paragraph. Whoever composes the report
+then a blank line, and then your comment. Whoever composes the report
 takes that line off: it never reaches the page as text, it becomes the face
 in the corner of your card (todo 92).
 
-It is **your judgement of the session**, the same one your paragraph makes,
+It is **your judgement of the session**, the same one your comment makes,
 in one word:
 
 - `perfect` — what was asked, run the way it was asked.
@@ -147,6 +163,6 @@ in one word:
 purpose is the session. A day with no training and no plan is `medium` —
 nothing was asked and nothing happened.
 
-The word and the paragraph must agree. A paragraph that says "this was not
+The word and the comment must agree. A comment that says "this was not
 the run that was asked for" over a `high` is a contradiction the reader sees
 at a glance.
