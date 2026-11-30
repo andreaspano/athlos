@@ -180,8 +180,10 @@ assert all(
 
 # Le sezioni che scrive il modello di casa sono tutte del giro del mattino: la
 # sera gira la Training, che e' di Claude. Che le quattro chiavi esistano
-# davvero in `ollama.SECTIONS` lo controlla un test — importare `ollama` qui
-# vorrebbe dire tirarsi dietro mezzo modulo per un'asserzione.
+# davvero in `ollama.SECTIONS`, e siano della sezione giusta, non lo controlla
+# nessuno: il campo e' scritto a mano, e una chiave sbagliata si vede alle
+# 8:15 come `KeyError`. Importare `ollama` qui vorrebbe dire tirarsi dietro
+# mezzo modulo per un'asserzione.
 assert {s.key for s in SECTIONS if s.local} <= set(MOMENT_SECTIONS["morning"])
 assert not any(s.local for s in WEEK_SECTIONS)
 

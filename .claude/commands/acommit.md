@@ -11,7 +11,7 @@ Analyze the delta between the current branch and `main`:
 5. Write ONE commit message in Conventional Commits style summarizing the merge:
    - line 1: `type(scope): summary` in English, imperative present tense, max 72 characters
    - blank line, then bullet points of the main changes (max 5 lines)
-   - use "test" if it only touches tests, "chore" if it only touches config/CI
+   - use "chore" if it only touches config/CI
 6. If there are unstaged changes that should be included, run `git add -A`
 7. Commit with that message using `git commit -m "..."`
 8. Show me the message used and the resulting commit hash (`git log -1 --oneline`)

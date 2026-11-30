@@ -1,5 +1,5 @@
 ---
-status: todo
+status: done
 ---
 
 # Via i test
@@ -47,3 +47,16 @@ Si toglie la cartella e tutto quello che c'e' solo per lei.
   non trova piu' niente.
 - `uv sync` e `uv run python -c "import training"` vanno.
 - `make api` parte; `make test` risponde che il target non esiste.
+
+## Revert
+
+```bash
+git revert -m 1 $(git log main --merges --grep="^Merge branch 'todo_103'$" --format=%H -1)
+```
+
+Effetti fuori dal repo: il permesso pytest tolto da `.claude/settings.local.json`,
+che git non traccia, non torna col revert (e' innocuo: senza i test non serve);
+dopo il revert serve un `uv sync` per rimettere `pytest` nel `.venv`.
+
+Dopo il revert, rifare il merge di `todo_103` non riporta le modifiche (git le
+considera gia' unite): per riaverle serve il revert del revert.
