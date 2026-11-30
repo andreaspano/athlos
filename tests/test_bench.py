@@ -486,7 +486,7 @@ def _run(bench_world, monkeypatch, *, text_after: str, text_before: str, iterati
     def fake_ollama(section, day, payload, repo_root, week=None):
         return (text_after if state["edited"] else text_before), "finto:1b"
 
-    def fake_editor(repo_root, data_dir, prompt, say=print):
+    def fake_editor(repo_root, data_dir, prompt, say=print, dirs=("",)):
         state["edited"] = True
         (repo / ".ollama" / "agents" / "01_health_split" / "_verdict.md").write_text("IL PROMPT NUOVO")
         return True, "ho cambiato 01_health_split/_verdict.md"
@@ -837,3 +837,153 @@ def test_the_two_dates_are_the_same_decision():
     from training.api import sections
 
     assert bench_tune.CORPUS_TO == sections.LOCAL_FROM - timedelta(days=1)
+
+
+# --- Il banco della settimana (todo 102) ---
+
+
+class TestWeeklyBench:
+    """Il banco era solo del giorno: `_facts_of` chiamava `daily_payload`
+    scritto a mano e il corpus erano giorni di `summary/01.daily/`. Quello che
+    cambia fra i due periodi sta tutto in `Bench`."""
+
+    def test_the_two_periods_are_the_two_registries(self):
+        """La cartella e il passo non si riscrivono: vengono da
+        `sections.DAILY` e `sections.WEEKLY`, che li hanno gia'."""
+        assert bench_tune.DAILY_BENCH.folder == "01.daily"
+        assert bench_tune.WEEKLY_BENCH.folder == "02.weekly"
+        assert bench_tune.DAILY_BENCH.step.days == 1
+        assert bench_tune.WEEKLY_BENCH.step.days == 7
+
+    def test_the_weekly_sections_are_the_four_split_ones(self):
+        assert bench_tune.WEEKLY_BENCH.sections == (
+            "w_health_split",
+            "w_load_split",
+            "w_recovery_split",
+            "w_fitness_split",
+        )
+        assert set(bench_tune.WEEKLY_BENCH.sections) <= set(ollama.SECTIONS)
+
+    def test_the_weekly_corpus_is_mondays(self):
+        """Sette giorni di passo, non uno: un corpus di date in mezzo alla
+        settimana farebbe cercare a `claude_text` cartelle che non ci sono."""
+        weeks = bench_tune.corpus(date(2026, 11, 2), date(2026, 11, 16), bench_tune.WEEKLY_BENCH)
+        assert weeks == [date(2026, 11, 2), date(2026, 11, 9), date(2026, 11, 16)]
+        assert all(w.weekday() == 0 for w in weeks)
+
+    def test_the_sixteen_weeks_of_the_corpus(self):
+        """Le settimane che Claude ha scritto: 16, e quattro card l'una fanno
+        i 64 testi bersaglio — lo stesso ordine di grandezza dei 104 del
+        giorno."""
+        weeks = bench_tune.corpus(
+            bench_tune.WEEK_CORPUS_FROM, bench_tune.WEEK_CORPUS_TO, bench_tune.WEEKLY_BENCH
+        )
+        assert len(weeks) == 16
+        assert len(weeks) * len(bench_tune.WEEKLY_BENCH.sections) == 64
+
+    def test_the_weekly_target_stops_where_claude_stops(self):
+        """La stessa ragione di `CORPUS_TO` per il giorno: oltre quella riga il
+        frammento non e' piu' di Claude e il banco misurerebbe ollama contro
+        se stesso. Finche' la Week e' di Claude la data e' l'ultima settimana
+        chiusa, e il giorno in cui `WEEK_LOCAL_FROM` esistera' va congelata al
+        lunedi' prima."""
+        detto = []
+        dentro = date(2026, 11, 9)
+        assert bench_tune.bounded(dentro, say=detto.append, period=bench_tune.WEEKLY_BENCH) == dentro
+        assert not detto
+        oltre = date(2026, 12, 7)
+        assert (
+            bench_tune.bounded(oltre, say=detto.append, period=bench_tune.WEEKLY_BENCH)
+            == bench_tune.WEEK_CORPUS_TO
+        )
+        assert detto, "e quando taglia lo dice"
+
+    def test_the_target_is_read_from_the_weekly_folder(self, tmp_path):
+        """Il titolo basta anche alla settimana: la spezzata si chiama
+        `w_health_split` e il frammento si chiama ancora `health.md`."""
+        folder = tmp_path / "02.weekly" / "2026-11-16"
+        folder.mkdir(parents=True)
+        (folder / "health.md").write_text("il bersaglio della settimana")
+        got = bench.claude_text(
+            tmp_path, date(2026, 11, 16), ollama.SECTIONS["w_health_split"], "02.weekly"
+        )
+        assert got == "il bersaglio della settimana"
+        # E nella cartella del giorno non c'e' niente: la cartella non si
+        # indovina dalla chiave.
+        assert (
+            bench.claude_text(
+                tmp_path, date(2026, 11, 16), ollama.SECTIONS["w_health_split"]
+            )
+            is None
+        )
+
+    def test_the_facts_come_from_the_one_dispatcher(self, monkeypatch):
+        """`Bench.facts_of` non riscrive lo smistamento: chiama
+        `refresh._facts`, che e' la stessa funzione che prepara i fatti per
+        gli agenti. Due dispatch sarebbero due verita' sul payload."""
+        from training.api import refresh
+        from training.api.sections import WEEKLY
+
+        seen = {}
+
+        def fake(kind, subject, data_dir):
+            seen["kind"] = kind
+            seen["subject"] = subject
+            return {"week": {"start": "2026-11-16"}}
+
+        monkeypatch.setattr(refresh, "_facts", fake)
+        monkeypatch.setattr(
+            "training.api.plans.load_week_plan", lambda summary_dir, day: None
+        )
+        payload, week = bench_tune.WEEKLY_BENCH.facts_of(
+            date(2026, 11, 16), Path("/data"), Path("/summary")
+        )
+        assert seen["kind"] is WEEKLY
+        assert seen["subject"] == date(2026, 11, 16)
+        assert payload["week"]["start"] == "2026-11-16"
+        assert week is None
+
+
+class TestTheEditorFence:
+    """Il recinto dell'editor, per periodo (todo 102).
+
+    Il giro della settimana del 23 novembre 2026 ha cambiato `_style.md`
+    quattro volte su quattro: guadagnava sulla settimana e peggiorava il
+    giorno, perche' quel file lo leggono tutte e otto le sezioni e il giro ne
+    misurava quattro."""
+
+    def test_the_week_may_touch_only_its_own_folders(self):
+        assert bench_tune.WEEKLY_BENCH.editable() == (
+            "w1_health_split",
+            "w2_load_split",
+            "w3_recovery_split",
+            "w4_fitness_split",
+        )
+
+    def test_the_shared_style_is_out_of_the_week_s_reach(self):
+        """La riga che conta: `_style.md` sta in `.ollama/agents/` e non in
+        nessuna delle quattro cartelle, quindi nessuna regola lo copre."""
+        assert "" not in bench_tune.WEEKLY_BENCH.editable(), "la cartella intera no"
+        assert all("_style" not in d for d in bench_tune.WEEKLY_BENCH.editable())
+
+    def test_the_day_keeps_the_whole_directory(self):
+        """E non e' una simmetria mancata: il giro del giorno decide sulla
+        misura del giorno, quindi quel file lo puo' cambiare."""
+        assert bench_tune.DAILY_BENCH.editable() == ("",)
+
+    def test_the_folders_are_derived_from_the_prompts(self):
+        """Ricavate da `bench.prompt_files`, non elencate: un pezzo nuovo in
+        una cartella nuova entra nel recinto da se'."""
+        for key in bench_tune.WEEKLY_BENCH.sections:
+            section = ollama.SECTIONS[key]
+            for name in bench.prompt_files(section):
+                assert name.split("/")[0] in bench_tune.WEEKLY_BENCH.editable(), name
+
+    def test_what_the_editor_is_told_matches_what_it_may_do(self):
+        """Un recinto a parole piu' largo di quello dei permessi fa spendere
+        un giro — dieci minuti — su una modifica che viene rifiutata."""
+        said = bench_tune._fence(bench_tune.WEEKLY_BENCH.editable())
+        for folder in bench_tune.WEEKLY_BENCH.editable():
+            assert folder in said
+        assert "_style.md` is not yours" in said
+        assert "whole directory" in bench_tune._fence(bench_tune.DAILY_BENCH.editable())

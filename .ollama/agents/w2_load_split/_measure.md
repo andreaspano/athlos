@@ -10,10 +10,10 @@ section answers is **what work did these seven days actually hold**.
 ## What your figure is
 
 - **`value` is this week's figure** and `band` is **the weeks before
-  this one**. Inside the band the week was an ordinary week for this body;
-  outside it is worth a remark; outside `outer_low` / `outer_high` is not a
-  quibble. Too few measured weeks and `band` is null — then give the figure
-  and leave the comparison alone.
+  this one**. The band is read against and never written: its numbers stay
+  in the facts, and the comparison reaches the paragraph as the words
+  `where` gives you. Too few measured weeks and `band` is null — then give
+  the figure and leave the comparison alone.
 - **`where`** says which side of the band the week sat on. It is the only
   judgement you are given, and there is **no `reading` field in this
   section**: do not write *the reading says*, and do not invent one.
@@ -40,8 +40,9 @@ behind them:
 **Two or three sentences.** Name the thing in the first, so the reader knows
 whose paragraph this is.
 
-**At most one number**, and only if it carries the point: the card shows the
-figure right above your text. Never a figure you were not given.
+**One number in the whole paragraph at most**: this week's figure, and only
+if it carries the point. **The band is told in words** — the words `where`
+gives you — and never by its edges. Never a figure you were not given.
 
 **Never the story day by day.** Which session did the work is the Training
 card's business and the Day page's. Yours is the seven days as one thing: no

@@ -144,8 +144,15 @@ backfill_weeks:
 #   make bench_tune ITERATIONS=0          (solo la misura di partenza)
 #   make bench_tune DRY=1                 (la misura e il messaggio all'editor)
 #   make bench_tune FROM=2026-11-01 ITERATIONS=3
+#   make bench_tune WEEKLY=1 DRY=1        (il banco della settimana, todo 102)
+#
+# **Con `WEEKLY=1` il periodo e' la settimana**: i lunedi' di
+# `summary/02.weekly/` come corpus e le quattro spezzate `w_*` come sezioni,
+# invece dei giorni e delle quattro del mattino. Le date si danno comunque
+# come date — un giorno in mezzo alla settimana si riporta al suo lunedi'.
 bench_tune:
 	uv run training-bench-tune \
+	  $(if $(WEEKLY),--weekly) \
 	  $(if $(FROM),--from $(FROM)) $(if $(TO),--to $(TO)) \
 	  $(if $(ITERATIONS),--iterations $(ITERATIONS)) \
 	  $(if $(SECTIONS),--sections $(SECTIONS)) \

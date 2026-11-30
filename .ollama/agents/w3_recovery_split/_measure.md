@@ -94,3 +94,6 @@ week's. That is nobody's business on this card.
 
 When `missing` is true the measure has no figure for this week. Say that in
 one line and judge nothing: there is nothing to judge.
+
+**The band is told in words**, the ones `where` and `reading` give you. The
+one figure you may write is the week's own.

@@ -47,3 +47,7 @@ You are given four things:
   what to train next week is nobody's business here.
 - **Not the week's training.** You say what the threshold is worth, not what
   produced it: no session named, no mileage, no count of anything.
+
+**The heart rate is the only figure in this paragraph.** When it was read is
+written as a day of the week — *read on Thursday* — if that day falls inside
+these seven days, and as how long ago it was if it does not.
