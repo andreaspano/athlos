@@ -201,8 +201,8 @@ class Part:
     key: str
     """Come si chiama nei fatti della sezione (`resting_hr`,
     `load_anaerobic`). Per i pezzi che una misura non sono — il rapporto, la
-    settimana, il verdetto — e' solo un nome: lo leggono i test, e nel testo
-    finito non entra."""
+    settimana, il verdetto — e' solo un nome, e nel testo finito non
+    entra."""
     label: str
     """Come lo chiama chi parla ("resting heart rate", "how much you are
     carrying"): va nel messaggio e nella prima frase del paragrafo."""
@@ -465,8 +465,8 @@ def _verdict_word(carrying: str | None, parts: dict) -> str | None:
 
 def _day_of(payload: dict) -> date:
     """Il giorno dei fatti, come data. Nei fatti e' gia' una `date` quando
-    arrivano da `daily_payload`, ma una stringa quando arrivano da un file o
-    da un test, e le sedute si confrontano per data."""
+    arrivano da `daily_payload`, ma una stringa quando arrivano da un file,
+    e le sedute si confrontano per data."""
     value = payload.get("day")
     if isinstance(value, date):
         return value
