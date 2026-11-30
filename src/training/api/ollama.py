@@ -3211,6 +3211,31 @@ def _ask(system: str, user: str) -> tuple[str, str]:
             # varieta', e la stessa mattina con gli stessi numeri puo' avere
             # la stessa risposta.
             "options": {"temperature": 0, "num_ctx": CONTEXT_TOKENS},
+            # **Il ragionamento spento, sempre.** I modelli che ragionano —
+            # qwen3.5, gemma4, la linea qwen3 — di suo scrivono prima il
+            # ragionamento e poi la risposta, e qui non serve a niente: la
+            # domanda e' un paragrafo su quattro numeri, non un problema da
+            # risolvere.
+            #
+            # Non e' per pulizia del testo, che pulito lo era: il
+            # ragionamento torna in `message.thinking` e qui sotto si legge
+            # `message.content`, quindi nelle card non ci finiva comunque.
+            # E' per il tempo. Lo stesso paragrafo su qwen3.5:9b, provato il
+            # 30 novembre 2026: 20,4 secondi e 1.091 gettoni lasciandolo
+            # ragionare, 3,1 secondi e 136 spegnendolo. Una sezione chiede un
+            # paragrafo per misura piu' l'apertura, e `refresh` da' dieci
+            # minuti a una sezione: a venti secondi per pezzo quel tetto si
+            # sfiora per niente, e chi lo sfonda non e' il modello lento, e'
+            # il giro del mattino che arriva mezzo scritto.
+            #
+            # **E si manda anche a chi non ragiona.** Provato lo stesso
+            # giorno: `llama3.1:8b`, che in `/api/show` non ha la capacita'
+            # `thinking`, con `"think": false` risponde come se non ci fosse
+            # — e' `"think": true` che gli fa dare 400 («does not support
+            # thinking»). Quindi questa riga non va legata al modello: una
+            # falsa vale per tutti, e non c'e' da ricordarsene al prossimo
+            # che si prova con `ATHLOS_OLLAMA_MODEL`.
+            "think": False,
             # **Il modello resta in memoria**, e non e' un'ottimizzazione: e'
             # l'unico modo di avere due risposte confrontabili. Ollama di suo
             # lo scarica dopo cinque minuti di quiete, e un modello ricaricato

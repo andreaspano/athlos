@@ -1922,3 +1922,41 @@ def test_no_reads_line_carries_a_formatted_value():
             continue
         found = _VALUE_EXAMPLE.search(text)
         assert not found, f"{name} porta un valore d'esempio: {found.group(0)!r}"
+
+
+def test_the_question_asks_for_no_thinking(monkeypatch):
+    """**Il ragionamento si spegne nella domanda**, non nel testo che torna.
+
+    Un modello che ragiona — qwen3.5, gemma4 — su un paragrafo di quattro
+    numeri ci mette 20,4 secondi invece di 3,1, e una sezione sola ne chiede
+    cinque: il tetto di dieci minuti di `refresh` lo sfiora un report che
+    nessuno ha scritto male. Il campo va nel corpo della richiesta, accanto
+    alla temperatura, e ci va **per tutti**: a `llama3.1:8b`, che la capacita'
+    `thinking` non la ha, una falsa non da' fastidio, mentre legare la riga al
+    modello vuol dire dimenticarsela al prossimo che si prova.
+
+    Qui il server e' finto: la prova e' di che cosa chiediamo, non di come
+    risponde ollama."""
+    sent = {}
+
+    class _Answer:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def read(self):
+            return json.dumps({"message": {"content": "A paragraph."}}).encode()
+
+    def fake_urlopen(request, timeout=None):
+        sent["body"] = json.loads(request.data)
+        return _Answer()
+
+    monkeypatch.setattr(ollama.urllib.request, "urlopen", fake_urlopen)
+    text, model = ollama._ask("You are his coach.", "Say something about the resting heart rate.")
+
+    assert text == "A paragraph."
+    assert sent["body"]["think"] is False
+    assert sent["body"]["options"]["temperature"] == 0
+    assert sent["body"]["options"]["num_ctx"] == ollama.CONTEXT_TOKENS
