@@ -78,7 +78,51 @@ MESSAGE_LINES = 5
 # con il flag risponde la parola del file, senza no.
 STYLE_FILE = ".claude/agents/_style.md"
 
+# Il token con cui gli agenti si autenticano (todo in corso): un token OAuth
+# dell'abbonamento, generato con `claude setup-token` e messo in un file fuori
+# dal repo. Prima ci si appoggiava al login di claude.ai su disco, che scade e
+# lascia i giri di cron a secco senza dirlo; il token e' di lungo periodo e
+# conta sugli stessi limiti dell'abbonamento, non a consumo. Il file e' una
+# riga `export CLAUDE_CODE_OAUTH_TOKEN="..."`, cosi' lo si puo' anche fare
+# `source` a mano; qui lo si legge e basta. Se il file non c'e' si torna al
+# login come prima.
+TOKEN_FILE = Path.home() / "adrive" / "tokens" / "anthropic_token"
+
 _lock = threading.Lock()
+
+
+def _oauth_token() -> str | None:
+    """Il token di `TOKEN_FILE`, o niente se il file manca o non ha la riga."""
+    try:
+        text = TOKEN_FILE.read_text()
+    except OSError:
+        return None
+    for line in text.splitlines():
+        if "CLAUDE_CODE_OAUTH_TOKEN" in line and "=" in line:
+            return line.split("=", 1)[1].strip().strip('"').strip("'") or None
+    return None
+
+
+def _agent_env() -> dict[str, str]:
+    """L'ambiente con cui si lancia `claude`, per i report e per i piani.
+
+    **Via `ANTHROPIC_API_KEY`.** `claude` quella chiave la preferisce al
+    login e lo dice su stderr («takes precedence over your claude.ai
+    login»): da cron e dal servizio non c'e', ma lanciando `make
+    daily_report` da una sessione di Claude Code — che la mette — l'agente
+    andrebbe a pescare da un credito a consumo invece che dall'abbonamento,
+    e quando quello e' esaurito esce 1 con «Credit balance is too low».
+
+    **Dentro il token dell'abbonamento** (vedi `TOKEN_FILE`): messo
+    nell'ambiente, `claude` lo preferisce al login di claude.ai su disco.
+    E' lo stesso abbonamento, quindi i costi non cambiano; cambia che il
+    giro non dipende piu' da una sessione di login che scade. Senza file si
+    va col login, come prima."""
+    env = {name: value for name, value in os.environ.items() if name != "ANTHROPIC_API_KEY"}
+    token = _oauth_token()
+    if token:
+        env["CLAUDE_CODE_OAUTH_TOKEN"] = token
+    return env
 
 # Il guardiano "un lavoro alla volta" di `_state` vale dentro **un processo
 # solo**: l'API e il comando da terminale (quello che lanciano i timer del
@@ -708,20 +752,10 @@ def _write_section(
         "--allowedTools", *_allowed_tools(kind, summary_dir),
         "--", _prompt(kind, section, subject, moment, facts, folder, summary_dir),
     ]
-    # **Via `ANTHROPIC_API_KEY` dall'ambiente dell'agente.** `claude` quella
-    # chiave la preferisce al login di claude.ai e lo dice su stderr («takes
-    # precedence over your claude.ai login»): da cron e dal servizio non c'e' e
-    # non si e' mai visto niente, ma lanciando `make daily_report` da una
-    # sessione di Claude Code — che la mette — l'agente va a pescare da un
-    # credito a consumo invece che dal login, e quando quello e' esaurito esce
-    # 1 con «Credit balance is too low». Togliendola, il report gira allo
-    # stesso modo da dovunque lo si lanci. Trovato dal ciclo di taratura, che
-    # fa la stessa chiamata e ci ha sbattuto (`bench_tune.edit`).
-    env = {name: value for name, value in os.environ.items() if name != "ANTHROPIC_API_KEY"}
     try:
         result = subprocess.run(
             command, cwd=repo_root, stdin=subprocess.DEVNULL, capture_output=True,
-            text=True, timeout=TIMEOUT_SECONDS, env=env,
+            text=True, timeout=TIMEOUT_SECONDS, env=_agent_env(),
         )
     except subprocess.TimeoutExpired:
         return False, f"{section.agent} did not finish in {TIMEOUT_SECONDS // 60} minutes."

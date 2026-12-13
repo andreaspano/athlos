@@ -84,7 +84,7 @@ from training.api.plans import (
 # Il lock dei lavori e il timeout di un agente sono quelli dei report: due
 # serie di `claude` sugli stessi file non si fanno, e fra processi diversi il
 # file e' l'unica cosa che lo impedisce.
-from training.api.refresh import TIMEOUT_SECONDS, _claim, _tail
+from training.api.refresh import TIMEOUT_SECONDS, _agent_env, _claim, _tail
 
 # L'agente che scrive una settimana.
 AGENT = "p_week"
@@ -409,7 +409,7 @@ def _write_week(repo_root: Path, prompt: str, target: Path, began: datetime) -> 
     try:
         done = subprocess.run(
             command, cwd=repo_root, stdin=subprocess.DEVNULL, capture_output=True,
-            text=True, timeout=TIMEOUT_SECONDS,
+            text=True, timeout=TIMEOUT_SECONDS, env=_agent_env(),
         )
     except subprocess.TimeoutExpired:
         return f"{AGENT} non ha finito in {TIMEOUT_SECONDS // 60} minuti"
