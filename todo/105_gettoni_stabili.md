@@ -37,10 +37,11 @@ e l'uscita oscilla: `02_load` di norma scrive circa 1k gettoni, una volta
   dice, come per un agente che non scrive il frammento: **nessuna ricaduta
   silenziosa sul default**, che e' proprio quello che si toglie.
 
-**Da decidere prima di cominciare** (Andrea): quale modello e quale sforzo.
-Proposta: un modello solo per tutte le card. Un modello diverso per
-Training e Summary, che giudicano e non raccontano, solo se il confronto dei
-testi lo giustifica.
+**Deciso** (Andrea, 15 dicembre): **Sonnet** (`model: sonnet`) per tutti gli
+agenti dei report, giorno, settimana e `p_week`, e sforzo **`low`** per tutti
+i giri (`claude --effort low`). Un modello solo per cominciare. Se dopo una
+settimana Training e Summary, che giudicano e non raccontano, escono piatte,
+si passano quelle due a Opus: una riga nel loro file.
 
 ## 2. A ogni agente solo i fatti suoi
 
