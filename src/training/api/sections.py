@@ -82,6 +82,13 @@ SECTIONS: tuple[Section, ...] = (
 # la verita' storica: quelle card le ha scritte lui.
 LOCAL_FROM = date(2026, 11, 21)
 
+# **E l'ultimo giorno escluso**: dal 14 dicembre le quattro card tornano a
+# Claude (`01_health`, `02_load`, `03_recovery`, `04_fitness`), deciso il
+# 2026-12-15. Una finestra e non un `local=` tolto dalle sezioni perche'
+# vale la stessa ragione di `LOCAL_FROM`: un backfill dei giorni in mezzo
+# non deve riscrivere a posteriori le card che ha scritto llama.
+LOCAL_UNTIL = date(2026, 12, 14)
+
 # La settimana (todo 53), sulla linea del giorno dal todo 68: le quattro card
 # del corpo con il Summary che le riassume, il Training, e il Next.
 #
