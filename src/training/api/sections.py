@@ -80,9 +80,6 @@ SECTIONS: tuple[Section, ...] = (
 # cancellerebbe dal disco i 104 frammenti che sono il bersaglio del banco di
 # prova. Prima di qui quelle quattro sezioni restano di Claude, che e' anche
 # la verita' storica: quelle card le ha scritte lui.
-#
-# Il confronto fra i due, che su quei 104 testi e' durato dal 26 ottobre,
-# finisce qui: `bench_tune.CORPUS_TO` dice la stessa cosa dall'altra parte.
 LOCAL_FROM = date(2026, 11, 21)
 
 # La settimana (todo 53), sulla linea del giorno dal todo 68: le quattro card

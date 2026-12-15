@@ -1,4 +1,4 @@
-.PHONY: bench_tune rebuild install_services uninstall_services frontend_build install_cron uninstall_cron daily_report weekly_report backfill_zones backfill_reports backfill_weeks update_activity backfill_activity_names backfill_health backfill fitness_status api frontend frontend_types weekly_data daily_data week_plans
+.PHONY: rebuild install_services uninstall_services frontend_build install_cron uninstall_cron daily_report weekly_report backfill_zones backfill_reports backfill_weeks update_activity backfill_activity_names backfill_health backfill fitness_status api frontend frontend_types weekly_data daily_data week_plans
 
 # Rifa' la cache delle attivita' da tutti i FIT: mezz'ora, perche' rilegge
 # ogni file. Serve solo quando `LOGIC_VERSION` cambia, e la pagina lo dice da
@@ -117,40 +117,6 @@ backfill_reports:
 backfill_weeks:
 	@test -n "$(FROM)" || { echo "serve FROM=YYYY-MM-DD (un lunedi')"; exit 1; }
 	uv run training-weekly-report --from $(FROM) $(if $(TO),--to $(TO))
-
-# Tara i prompt del modello di casa contro i frammenti di Claude: genera il
-# corpus con ollama, misura quanto si discosta, fa cambiare una cosa a un
-# agente Claude, rigenera, e tiene la versione migliore.
-#
-# **E' un lavoro da notte, ma meno di quanto sembri**: il giro 0 genera tutto
-# (una ventina di minuti per ventisei giorni), e i giri dopo rigenerano solo la
-# sezione il cui prompt e' cambiato, che sono tre minuti. Dodici giri stanno
-# sotto l'ora.
-#
-# L'editor e' un agente Claude e consuma gli stessi gettoni del report: prende
-# il lock di `refresh`, quindi non pesta i giri delle 8:15 e delle 21 — se lo
-# trova occupato aspetta invece di andarsene, che di notte non ha fretta.
-#
-# **Tocca `.ollama/agents/` e nient'altro**, e non per buona volonta': e' la
-# regola dei permessi di `claude -p`. Al mattino si guarda il `git diff` di
-# quella cartella.
-#   make bench_tune                       (26/10 -> ieri, dodici giri)
-#   make bench_tune ITERATIONS=0          (solo la misura di partenza)
-#   make bench_tune DRY=1                 (la misura e il messaggio all'editor)
-#   make bench_tune FROM=2026-11-01 ITERATIONS=3
-#   make bench_tune WEEKLY=1 DRY=1        (il banco della settimana, todo 102)
-#
-# **Con `WEEKLY=1` il periodo e' la settimana**: i lunedi' di
-# `summary/02.weekly/` come corpus e le quattro spezzate `w_*` come sezioni,
-# invece dei giorni e delle quattro del mattino. Le date si danno comunque
-# come date — un giorno in mezzo alla settimana si riporta al suo lunedi'.
-bench_tune:
-	uv run training-bench-tune \
-	  $(if $(WEEKLY),--weekly) \
-	  $(if $(FROM),--from $(FROM)) $(if $(TO),--to $(TO)) \
-	  $(if $(ITERATIONS),--iterations $(ITERATIONS)) \
-	  $(if $(SECTIONS),--sections $(SECTIONS)) \
-	  $(if $(DRY),--dry-run)
 
 # Ricalcola i minuti per zona delle sedute (todo 54), dai record gia' in
 # tabella: nessuna chiamata a Garmin, nessun file FIT riletto. Lo fa da se'

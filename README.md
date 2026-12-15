@@ -731,24 +731,14 @@ sera.
 
 E' una data e non una bandiera perche' `make backfill_reports` rifa' giorni
 passati: prima del 21 novembre quelle quattro sezioni restano di Claude, che
-e' la verita' storica e anche il bersaglio del banco di prova
-(`bench_tune.CORPUS_TO`, il giorno prima).
+e' la verita' storica.
 
 **Le quattro della settimana esistono, e non sono ancora in produzione**
 (todo 101). `w1_health_split`, `w2_load_split`, `w3_recovery_split` e
 `w4_fitness_split` sono gli stessi pezzi per la Week — un paragrafo per
-misura, i prompt in `.ollama/agents/wN_..._split/` — e si chiedono **dalla
-pagina Test**, dove si guardano contro le settimane che Claude ha scritto. Il
-giro della domenica non le usa: nessuna e' in `WEEK_SECTIONS`, e i frammenti
-di `summary/02.weekly/` li scrivono ancora gli agenti di Claude. Il banco
-della settimana e il passaggio in produzione sono il todo 102.
-
-**Il banco le misura** (todo 102): `make bench_tune WEEKLY=1 DRY=1` gira sul
-periodo della settimana — i lunedi' di `summary/02.weekly/` come corpus, le
-quattro spezzate `w_*` come sezioni — contro le **16 settimane** che Claude ha
-scritto fra il 3 agosto e il 16 novembre, che sono 64 testi bersaglio. Quello
-che cambia fra i due periodi sta in `bench_tune.Bench`, e la cartella e il
-passo vengono dal registro delle sezioni invece di essere riscritti.
+misura, i prompt in `.ollama/agents/wN_..._split/`. Il giro della domenica
+non le usa: nessuna e' in `WEEK_SECTIONS`, e i frammenti di
+`summary/02.weekly/` li scrivono ancora gli agenti di Claude.
 
 Tre differenze rispetto al giorno, che sono la ragione per cui quei prompt
 sono scritti e non tradotti: un valore e' la **media dei sette giorni**, una

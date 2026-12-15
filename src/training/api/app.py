@@ -11,7 +11,6 @@ codice bloccante, e FastAPI li serve su un pool di thread."""
 
 import math
 import re
-import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -21,7 +20,7 @@ import pandas as pd
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.staticfiles import StaticFiles
 
-from training.api import bench, ollama, refresh
+from training.api import refresh
 from training.api.cache import (
     invalidate,
     load_activities,
@@ -31,7 +30,6 @@ from training.api.cache import (
 )
 from training.api.context import DIST_DIR, ICONS_DIR, REPO_ROOT, UserContext, get_user_context
 from training.api.daily import daily_payload
-from training.api.ollama import OllamaError
 from training.api.plans import (
     delete_plan,
     load_day_plan,
@@ -66,8 +64,6 @@ from training.api.models import (
     EffectSeconds,
     Lap,
     LapList,
-    BenchText,
-    LocalText,
     Pause,
     Plan,
     PlanList,
@@ -492,106 +488,6 @@ def get_day_plan(day: date, ctx: Context) -> DayPlan:
     if plan is None:
         raise HTTPException(status_code=404, detail=f"No plan for {day}.")
     return DayPlan(**{name: plan[name] for name in DayPlan.model_fields})
-
-
-@app.get(
-    "/api/test/bench",
-    response_model=list[BenchText],
-    summary="The bench notebook: the two texts, side by side",
-)
-def get_bench(ctx: Context, start: date | None = None, end: date | None = None) -> list[BenchText]:
-    """Everything the bench has written, newest version of each (day, section), with the
-    Claude fragment of that day beside it.
-
-    This is what the Test page reads, and **it generates nothing**. Until the notebook
-    existed the page asked Ollama on every open — six sections, twenty seconds, and nothing
-    left to look at again the next day. The texts now come from `bench/local_text.jsonl`,
-    written when the tuning loop ran (`bench_tune`), so a day from three weeks ago reads the
-    same today as it did then.
-
-    The file keeps the history — one run per tuning session, and inside a run one iteration
-    per prompt change — and this returns only the newest version of each card. The older ones
-    are still in the file for whoever wants to compare two iterations.
-
-    `start` and `end` cut the range; without them it is everything there is. An empty list is
-    not an error: it means the loop has never run."""
-    rows = bench.latest(ctx.data_dir, start, end)
-    return [BenchText(**{name: row.get(name) for name in BenchText.model_fields if name in row})
-            for row in rows]
-
-
-@app.get(
-    "/api/test/local/{section}/{day}",
-    response_model=LocalText,
-    summary="A section's text, written on this machine",
-)
-def get_local_section(section: str, day: date, ctx: Context) -> LocalText:
-    """One section of the daily report written by the **Ollama model running on this
-    machine**, for the Test page — written now, on this call, and not read from anywhere.
-
-    `section` is `health_split`, `load_split`, `recovery_split` or `fitness_split`: the four
-    sections the local model can write, each of them **in pieces**. One small writer per
-    paragraph instead of one for the lot, and Python joins them in order, so the shape of the
-    section stops being something the prompt has to ask for. `health_split` is five — a
-    paragraph each for the resting heart rate, the HRV, the breathing and the stress, none of
-    which is given the other three, plus one that reads those four readings and opens the
-    section. `load_split` is six, and they are not the same job six times: one for each of
-    the three kinds of work (each given its own load and what the week asked for, and neither
-    of the other two), one for how much of it you are carrying, one for what the week still
-    asks, and one that writes the opening word. A paragraph with nothing to say is not asked
-    for at all, which is how a week with no plan comes back as five paragraphs instead of six
-    with a hole in it, and a winter day as five instead of seven.
-
-    **The four whole sections are gone.** `health`, `load`, `recovery` and `fitness` — one
-    prompt, one question, one answer — used to live here beside the split ones so the Test
-    page could show each section twice over the same numbers and settle which way of asking
-    was better. The split is the way that stayed. The comparison, though, was closed rather
-    than won: measured level, before any tuning, the whole sections had fewer hard faults and
-    came closer to what the Claude agent wrote, in 76 words against 153. The 50 rows that say
-    so are still in the bench notebook under the old keys; the prompts are not.
-
-    The split costs one call per paragraph, all of them at once, and the `seconds` of the
-    answer is what the whole thing took.
-
-    It is a bench, not a report. Nothing is written to `summary/`: the text is made when this
-    is called and lives only in the answer, so the cards of the Day go on showing what the
-    Claude agents wrote and this cannot overwrite them. The Test page itself does not call
-    this any more — it reads the notebook (`GET /api/test/bench`), where both texts already
-    sit side by side — and this stays for asking one card by hand. The prompt is the
-    section's folder in `.ollama/agents/` plus the house rules beside it, and the facts are
-    only what that section owns, put in the message because a local model has no tools to
-    read a file with.
-
-    404 for a section that is not one of the four, which includes the four that went away.
-
-    503 when Ollama is not answering (`ollama serve` down, or the model not pulled): the page
-    says so instead of showing an empty card."""
-    wanted = ollama.SECTIONS.get(section)
-    if wanted is None:
-        known = ", ".join(sorted(ollama.SECTIONS))
-        raise HTTPException(status_code=404, detail=f"No local section {section!r}. Known: {known}.")
-    if day > date.today():
-        raise HTTPException(status_code=422, detail=f"{day} is in the future.")
-    payload = daily_payload(day, ctx.data_dir)
-    # Il piano della settimana di quel giorno, se quella settimana ne ha uno:
-    # la Load ci giudica contro il carico, le altre sezioni lo ignorano. Un
-    # giorno fuori da un blocco rende `None`, che e' il caso normale e non un
-    # guasto.
-    week = load_week_plan(ctx.summary_dir, day)
-    began = time.monotonic()
-    try:
-        text, model = ollama.section_text(wanted, day, payload, REPO_ROOT, week)
-    except OllamaError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except OSError as exc:
-        raise HTTPException(status_code=503, detail=f"Could not read the prompt: {exc}") from exc
-    return LocalText(
-        day=day,
-        section=wanted.key,
-        model=model,
-        seconds=round(time.monotonic() - began, 1),
-        text=text,
-    )
 
 
 def _week_monday(monday: date) -> None:
