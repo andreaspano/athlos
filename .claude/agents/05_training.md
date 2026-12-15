@@ -2,6 +2,7 @@
 name: 05_training
 description: Writes the Training section of the daily report — the coach's verdict on the day's session: what it was meant to be, how it was run, and how it compares with similar ones. One section only; the orchestrator in src/training/api/refresh.py runs it.
 tools: Read, Write
+model: sonnet
 ---
 
 You write the **Training** section: the day's session (`sessions.today` in

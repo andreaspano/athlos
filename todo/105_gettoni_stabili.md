@@ -1,5 +1,5 @@
 ---
-status: todo
+status: done
 ---
 
 # Gettoni stabili: modello fisso, fatti per sezione, conto per giro
@@ -117,3 +117,51 @@ mano. Prima servono due settimane di registro per sapere dove metterlo.
   data per mancante che la card mostra;
 - il costo fisso per giro (scrittura cache) piu' basso di prima, con il
   numero scritto qui sotto.
+
+## Com'e' andata (15 dicembre)
+
+Misurato dal registro nuovo, su 2026-12-15 (giorno) e sulla settimana del
+2026-12-07, tutti i giri su `claude-sonnet-5` a sforzo `low`:
+
+| sezione | prima (media dei transcript) | dopo (min-max) |
+|---|---|---|
+| Health | ~27k | 10,4-10,8k |
+| Load | ~28k | 11,0-11,8k |
+| Recovery | ~25k | 10,4-10,5k |
+| Fitness | ~26k | 11,3-11,9k |
+| Summary | ~19k | 16,2-16,5k |
+| Training | ~39k | 34,3-35,8k |
+| giorno intero | ~165k | ~95k |
+| settimana (sei sezioni) | ~175k | ~81k |
+
+Il costo fisso per giro (scrittura di cache) e' sceso da circa 10k a circa
+1,5k per le card del corpo. La Training resta la piu' cara: legge il piano e
+il suo frammento, tre passi.
+
+Scelte fatte implementando:
+
+- i fatti vanno **nel prompt**, non in un file per sezione: toglie anche il
+  passo di lettura;
+- il frammento vecchio **non** si sposta prima del giro: la card resterebbe
+  bianca per il minuto in cui l'agente scrive, e oggi mostra il testo di
+  prima;
+- il prompt dice per esteso di scrivere il file con Write: al primo giro a
+  sforzo basso la Fitness ha scritto il testo giusto come risposta e niente
+  file. Dopo la correzione, 15 sezioni su 15 scritte in tre giri;
+- `p_week` passa dallo stesso lanciatore (`refresh.run_claude`) e lascia la
+  sua riga nel registro. Non e' stato fatto girare: riscriverebbe i piani.
+- "chi ha lanciato" e' `timer` per ogni giro con `--moment`, anche a mano.
+
+## Revert
+
+```bash
+git revert -m 1 $(git log main --merges --grep="^Merge branch 'todo_105'$" --format=%H -1)
+```
+
+Effetti fuori dal repo: il file `claude_tokens.jsonl` nella cartella dei dati
+resta, e' innocuo: il codice vecchio non lo legge. I frammenti di
+`summary/01.daily/2026-12-15/` e `summary/02.weekly/2026-12-07/` riscritti
+dalla verifica, con Sonnet, restano quelli.
+
+Dopo il revert, rifare il merge di `todo_105` non riporta le modifiche (git le
+considera gia' unite): per riaverle serve il revert del revert.

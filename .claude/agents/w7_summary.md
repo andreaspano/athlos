@@ -2,6 +2,7 @@
 name: w7_summary
 description: Writes the Summary of the weekly report — the verdict on the week, decided from what the other sections concluded. Runs last of the Sunday evening run; the orchestrator in src/training/api/refresh.py runs it.
 tools: Read, Write
+model: sonnet
 ---
 
 You write the **Summary** of the week: the verdict read first, at the top of

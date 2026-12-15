@@ -28,9 +28,11 @@ vengono tre cose che il tasto da solo non chiedeva:
 - l'esito dello **scaricamento** nello stato, perche' senza nessuno a
   guardare un login scaduto scriverebbe report su dati vecchi in silenzio.
 
-I fatti si preparano **una volta sola** (in un file temporaneo) e gli agenti
-leggono quello: otto letture vorrebbero dire otto sincronizzazioni del
-database e della salute.
+I fatti si preparano **una volta sola** (in un file temporaneo): otto
+letture vorrebbero dire otto sincronizzazioni del database e della salute.
+Dal todo 105 gli agenti non aprono quel file: ognuno riceve nel prompt il
+suo ritaglio (`Section.facts`), e ogni giro lascia il suo conto in
+`TOKEN_LOG_FILENAME`.
 
 Lo stato resta in memoria: se il server si riavvia torna `idle`. Lo stdin e'
 chiuso, cosi' un login Garmin scaduto non si ferma ad aspettare una
@@ -78,6 +80,22 @@ MESSAGE_LINES = 5
 # le attacca al prompt dell'agente. Provato il 2026-10-20 su un agente finto:
 # con il flag risponde la parola del file, senza no.
 STYLE_FILE = ".claude/agents/_style.md"
+
+# **Lo sforzo di ogni giro di Claude** (todo 105), per i report e per i
+# piani. Il modello sta invece nel front matter di ogni agente (`model:`),
+# accanto alle istruzioni scritte per lui. Prima nessuno dei due era fissato
+# e ogni giro prendeva il default del comando in quel momento: lo stesso
+# agente girava su Opus, Sonnet o Fable, e scriveva 1k gettoni o 7k.
+# Deciso da Andrea il 15 dicembre: Sonnet, sforzo basso. Un valore che il
+# comando non conosce fa fallire il giro, e si vede: nessuna ricaduta sul
+# default.
+EFFORT = "low"
+
+# **Il registro dei gettoni** (todo 105): una riga JSON per ogni giro di
+# Claude, nella cartella dei dati accanto al lock (`LOCK_FILENAME`), non nel
+# repo. Prima i gettoni si sapevano solo scavando nei transcript di
+# `~/.claude/projects/`. Lo legge `print_tokens` (`make tokens`).
+TOKEN_LOG_FILENAME = "claude_tokens.jsonl"
 
 # Il token con cui gli agenti si autenticano (todo in corso): un token OAuth
 # dell'abbonamento, generato con `claude setup-token` e messo in un file fuori
@@ -133,6 +151,122 @@ def _agent_env() -> dict[str, str]:
 # aspetta mai: chi lo trova occupato se ne va. Vale anche fra giorno e
 # settimana: il giro del lunedi li fa uno dopo l'altro, non insieme.
 LOCK_FILENAME = ".refresh.lock"
+
+
+def run_claude(
+    agent: str, options: list[str], prompt: str, repo_root: Path
+) -> tuple[str | None, dict]:
+    """Lancia un agente di Claude e rende l'eventuale problema e il conto del
+    giro: il modello e i gettoni, da `--output-format json` (todo 105).
+
+    E' l'unico posto che lancia `claude` per i report e per i piani
+    (`weekplans`): lo sforzo (`EFFORT`), stdin chiuso, il timeout, l'ambiente
+    dell'abbonamento. **Se il giro e' andato lo dice il chiamante**, che sa
+    quale file doveva nascere: qui si sa solo com'e' uscito il comando.
+
+    Il conto viene anche dai giri falliti, se il comando ha fatto in tempo a
+    darlo: un giro che spende e poi non scrive costa lo stesso."""
+    claude = shutil.which("claude")
+    if claude is None:
+        return "The claude command is not on the PATH of the API.", {}
+    command = [
+        claude, "-p", "--agent", agent,
+        "--effort", EFFORT, "--output-format", "json",
+        *options,
+        "--", prompt,
+    ]
+    try:
+        result = subprocess.run(
+            command, cwd=repo_root, stdin=subprocess.DEVNULL, capture_output=True,
+            text=True, timeout=TIMEOUT_SECONDS, env=_agent_env(),
+        )
+    except subprocess.TimeoutExpired:
+        return f"{agent} did not finish in {TIMEOUT_SECONDS // 60} minutes.", {}
+    answer = _answer(result.stdout)
+    usage = _usage(answer)
+    if result.returncode != 0 or answer.get("is_error"):
+        said = answer.get("result") if isinstance(answer.get("result"), str) else None
+        tail = "\n".join(said.strip().splitlines()[-MESSAGE_LINES:]) if said else _tail(result)
+        return tail or f"{agent} exited with {result.returncode}.", usage
+    return None, usage
+
+
+def _answer(stdout: str) -> dict:
+    """La risposta JSON di `claude -p --output-format json`, o niente."""
+    try:
+        answer = json.loads(stdout)
+    except ValueError:
+        return {}
+    return answer if isinstance(answer, dict) else {}
+
+
+def _usage(answer: dict) -> dict:
+    """Il conto di un giro: i quattro numeri di `usage` e i modelli che li
+    hanno spesi, da `modelUsage`.
+
+    I modelli sono piu' d'uno anche quando l'agente ne ha uno: `claude` usa
+    un modello piccolo per i suoi lavori di contorno, e lo mette nella stessa
+    lista. Quello dell'agente e' quello che ha speso di piu'."""
+    if not answer:
+        return {}
+    usage = answer.get("usage") or {}
+    models = answer.get("modelUsage") or {}
+    spent = {
+        name: sum(
+            int(numbers.get(k) or 0)
+            for k in ("inputTokens", "outputTokens", "cacheReadInputTokens",
+                      "cacheCreationInputTokens")
+        )
+        for name, numbers in models.items()
+        if isinstance(numbers, dict)
+    }
+    return {
+        "model": max(spent, key=spent.get) if spent else None,
+        "models": sorted(spent),
+        "input": int(usage.get("input_tokens") or 0),
+        "cache_write": int(usage.get("cache_creation_input_tokens") or 0),
+        "cache_read": int(usage.get("cache_read_input_tokens") or 0),
+        "output": int(usage.get("output_tokens") or 0),
+        "turns": answer.get("num_turns"),
+    }
+
+
+def log_tokens(data_dir: Path, **row) -> None:
+    """Una riga del registro dei gettoni (`TOKEN_LOG_FILENAME`).
+
+    In coda al file, una riga per giro: due processi (l'API e un timer) non
+    scrivono mai insieme perche' tengono lo stesso lock, e una riga sola
+    scritta in un colpo non si mescola comunque. **Un registro che non si
+    scrive non ferma il report**: il testo conta piu' del suo conto."""
+    row = {"at": datetime.now().isoformat(timespec="seconds"), **row}
+    try:
+        path = Path(data_dir) / TOKEN_LOG_FILENAME
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(row, default=str) + "\n")
+    except OSError:
+        return
+
+
+def _slice(payload: dict, paths: tuple[str, ...]) -> dict:
+    """La parte dei fatti che una sezione riceve (`Section.facts`).
+
+    Un percorso e' una chiave, o due col punto in mezzo. **Una chiave che nei
+    fatti di quel periodo non c'e' si lascia fuori**: e' una misura che manca
+    anche alla pagina, e l'agente la tratta come tale. Che i nomi siano
+    giusti lo dice la verifica del todo 105, non questa funzione."""
+    out: dict = {}
+    for path in paths:
+        top, _, sub = path.partition(".")
+        if top not in payload:
+            continue
+        if not sub:
+            out[top] = payload[top]
+            continue
+        inner = payload[top]
+        if isinstance(inner, dict) and sub in inner:
+            out.setdefault(top, {})[sub] = inner[sub]
+    return out
 
 
 def _allowed_tools(kind: Report, summary_dir: Path) -> list[str]:
@@ -262,6 +396,7 @@ def start(
     thread = threading.Thread(
         target=_run,
         args=(kind, subject, started, repo_root, summary_dir, data_dir, tuple(sections)),
+        kwargs={"by": "button"},
         daemon=True,
     )
     thread.start()
@@ -291,6 +426,7 @@ def _run(
     sections: tuple[Section, ...],
     update: bool = True,
     moment: str | None = None,
+    by: str = "hand",
 ) -> dict | None:
     """Il lavoro vero: i dati, i fatti del periodo, gli agenti in fila.
 
@@ -308,6 +444,10 @@ def _run(
     `OSError` da `subprocess`, dalla scrittura dei fatti o da `mkdir` lo
     lasciava a 'running' per sempre, con ogni Refresh successivo rifiutato
     dal guardiano di `start()` fino al riavvio dell'API.
+
+    `by` e' chi ha lanciato il giro — `timer`, `button`, `backfill` o
+    `hand` — e finisce solo nel registro dei gettoni (todo 105): i picchi di
+    dicembre erano riprove a mano, e niente lo diceva.
 
     Il momento e' la voce con cui Next e Summary parlano, non chi gira: di
     suo lo decide `_moment_of`, e lo si puo' imporre per riscrivere una
@@ -395,7 +535,7 @@ def _run(
                         )
                         good, problem = _write_section(
                             kind, section, subject, moment, repo_root, facts, folder,
-                            began, Path(summary_dir), Path(data_dir),
+                            began, Path(summary_dir), Path(data_dir), by,
                         )
                         # Il francobollo va sul testo appena scritto, dopo
                         # che `_write_section` ha controllato che l'agente
@@ -636,11 +776,29 @@ def _prompt(
     section: Section,
     subject: date,
     moment: str,
-    facts: Path,
+    facts: dict,
     folder: Path,
     summary_dir: Path | None = None,
 ) -> str:
-    where = f"Write the body of the section (no `## ` heading) to {folder / f'{section.key}.md'}."
+    """Il prompt di una sezione: il periodo, la voce del giro, il piano se
+    lo legge, **i suoi fatti** e il file dove scrivere.
+
+    **I fatti stanno nel prompt** (todo 105), ritagliati da `Section.facts`.
+    Prima il prompt dava il percorso del file intero e l'agente lo leggeva
+    con Read: un passo in piu', e tutto il periodo per ogni sezione. I file
+    degli agenti continuano a dire "the facts file": e' lo stesso JSON, solo
+    la sua parte. Chi legge i frammenti (il Summary) i fatti non li riceve
+    affatto: il suo soggetto sono le sezioni.
+
+    **Il file, con lo strumento Write, detto per esteso.** Con i fatti nel
+    prompt l'agente non deve piu' aprire niente, e a sforzo basso e' capitato
+    (15 dicembre, Fitness) che scrivesse il testo giusto come risposta e
+    finisse li', senza file: un giro fallito con il testo buttato."""
+    where = (
+        f"Write the body of the section (no `## ` heading) to {folder / f'{section.key}.md'} "
+        "with the Write tool (Read that file first if it already exists): only the file "
+        "counts, and text left in your reply is thrown away."
+    )
     if section.writes_verdict:
         where = VERDICT_LINE + where
     planned = _planned(kind, section, subject, summary_dir)
@@ -651,12 +809,15 @@ def _prompt(
             f"Write the {section.title} part of the {kind.what} for {period}. "
             f"{when} "
             f"The other sections are already written in {folder}: read them, they are your "
-            f"input. {planned}The facts, if you need them, are in {facts}. {where}"
+            f"input. {planned}{where}"
         )
     return (
         f"Write the {section.title} section of the {kind.what} for {period}. "
         f"{when} "
-        f"{planned}The facts are in {facts}: read that file, do not run anything. {where}"
+        f"{planned}{where} Do not run anything.\n\n"
+        "Your part of the facts file is below, as JSON: it is everything you need about the "
+        "numbers, so do not look for another facts file.\n\n"
+        f"<facts>\n{json.dumps(facts, ensure_ascii=False, separators=(',', ':'))}\n</facts>"
     )
 
 
@@ -731,6 +892,7 @@ def _write_section(
     began: datetime,
     summary_dir: Path,
     data_dir: Path,
+    by: str = "hand",
 ) -> tuple[bool, str | None]:
     """Il frammento di una sezione, scritto da chi lo scrive, e com'e' andata.
 
@@ -744,24 +906,32 @@ def _write_section(
     in ottobre. Il perche' per esteso sta accanto a `LOCAL_FROM`."""
     if section.local and LOCAL_FROM <= subject < LOCAL_UNTIL:
         return _write_local_section(section, subject, repo_root, folder, summary_dir, data_dir)
-    claude = shutil.which("claude")
-    if claude is None:
-        return False, "The claude command is not on the PATH of the API."
-    command = [
-        claude, "-p", "--agent", section.agent,
-        "--append-system-prompt-file", str(repo_root / STYLE_FILE),
-        "--allowedTools", *_allowed_tools(kind, summary_dir),
-        "--", _prompt(kind, section, subject, moment, facts, folder, summary_dir),
-    ]
     try:
-        result = subprocess.run(
-            command, cwd=repo_root, stdin=subprocess.DEVNULL, capture_output=True,
-            text=True, timeout=TIMEOUT_SECONDS, env=_agent_env(),
-        )
-    except subprocess.TimeoutExpired:
-        return False, f"{section.agent} did not finish in {TIMEOUT_SECONDS // 60} minutes."
-    if result.returncode != 0:
-        return False, _tail(result) or f"{section.agent} exited with {result.returncode}."
+        payload = json.loads(facts.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return False, f"The facts could not be read: {exc}"
+    problem, usage = run_claude(
+        section.agent,
+        [
+            "--append-system-prompt-file", str(repo_root / STYLE_FILE),
+            "--allowedTools", *_allowed_tools(kind, summary_dir),
+        ],
+        _prompt(kind, section, subject, moment, _slice(payload, section.facts), folder,
+                summary_dir),
+        repo_root,
+    )
+    if problem is None:
+        problem = _unwritten(section, folder, began)
+    log_tokens(
+        data_dir, report=kind.name, period=subject.isoformat(), section=section.key,
+        agent=section.agent, moment=moment, by=by, ok=problem is None, message=problem,
+        **usage,
+    )
+    return problem is None, problem
+
+
+def _unwritten(section: Section, folder: Path, began: datetime) -> str | None:
+    """Perche' il frammento di `section` non conta come scritto, o niente."""
     # L'uscita 0 non basta: il frammento deve essere stato scritto adesso, e
     # deve avere dentro qualcosa. Un file vuoto passava per scritto, contava
     # come sezione fatta, e in piu' copriva il frammento col nome vecchio
@@ -770,10 +940,10 @@ def _write_section(
     # (`_written`) chiede la dimensione da sempre.
     fragment = folder / f"{section.key}.md"
     if not (fragment.exists() and fragment.stat().st_mtime >= began.timestamp()):
-        return False, f"{section.agent} finished without writing {fragment.name}."
+        return f"{section.agent} finished without writing {fragment.name}."
     if fragment.stat().st_size == 0:
-        return False, f"{section.agent} wrote {fragment.name} empty."
-    return True, None
+        return f"{section.agent} wrote {fragment.name} empty."
+    return None
 
 
 def _tail(result: subprocess.CompletedProcess) -> str:
@@ -926,7 +1096,7 @@ def backfill(
             started = datetime.now()
             outcome = _run(
                 kind, subject, started, repo_root, summary_dir, data_dir,
-                sections, update=False, moment=moment,
+                sections, update=False, moment=moment, by="backfill",
             )
             if outcome is None:
                 tally["stopped"] = subject
@@ -1108,6 +1278,10 @@ def _cli(kind: Report) -> None:
         sections,
         not getattr(args, "no_update", False),
         args.moment,
+        # Con `--moment` lancia un timer (`deploy/crontab`), senza una mano:
+        # chi riscrive un giro a mano con `--moment` finisce fra i timer, e
+        # il registro lo sa solo cosi'.
+        "timer" if args.moment else "hand",
     )
     if outcome is None:
         # Esce 1, non 0: il report di questo periodo **non e' stato scritto**,
@@ -1146,3 +1320,64 @@ def main() -> None:
 def week_main() -> None:
     """Il report della settimana da terminale (`training-weekly-report`)."""
     _cli(WEEKLY)
+
+
+_TOKEN_FIELDS = ("input", "cache_write", "cache_read", "output")
+
+
+def print_tokens(days: int = 14) -> None:
+    """Il registro dei gettoni (todo 105), sommato: per giorno, poi per
+    agente e modello, sugli ultimi `days` giorni. Il giorno e' quello del
+    giro, non quello del report: un backfill di ottobre fatto oggi costa
+    oggi. `make tokens`, `make tokens DAYS=30`."""
+    from training.garmin.config import DATA_DIR
+
+    path = Path(DATA_DIR) / TOKEN_LOG_FILENAME
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        print(f"Nessun registro in {path}: nessun giro di Claude da quando c'e' il todo 105.")
+        return
+    since = (date.today() - timedelta(days=days - 1)).isoformat()
+    by_day: dict[str, dict] = {}
+    by_agent: dict[tuple[str, str], dict] = {}
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        day = str(row.get("at", ""))[:10]
+        if day < since:
+            continue
+        for table, key in (
+            (by_day, day),
+            (by_agent, (row.get("agent") or "?", row.get("model") or "?")),
+        ):
+            total = table.setdefault(key, {"runs": 0, "failed": 0, "hand": 0,
+                                           **dict.fromkeys(_TOKEN_FIELDS, 0)})
+            total["runs"] += 1
+            total["failed"] += 0 if row.get("ok") else 1
+            total["hand"] += 1 if row.get("by") in ("hand", "button", "backfill") else 0
+            for field in _TOKEN_FIELDS:
+                total[field] += int(row.get(field) or 0)
+
+    def line_of(label: str, total: dict) -> str:
+        whole = sum(total[f] for f in _TOKEN_FIELDS)
+        return (
+            f"{label:32} {total['runs']:4} {total['failed']:4} {total['hand']:4} "
+            + " ".join(f"{total[f]:>10,}" for f in _TOKEN_FIELDS)
+            + f" {whole:>10,}"
+        )
+
+    head = (
+        f"{'':32} {'giri':>4} {'ko':>4} {'mano':>4} "
+        + " ".join(f"{f:>10}" for f in _TOKEN_FIELDS)
+        + f" {'totale':>10}"
+    )
+    print(f"Gettoni di Claude dal {since} ({path})\n")
+    print(head)
+    for day in sorted(by_day):
+        print(line_of(day, by_day[day]))
+    print("\n" + head)
+    for agent, model in sorted(by_agent):
+        print(line_of(f"{agent} {model}", by_agent[(agent, model)]))

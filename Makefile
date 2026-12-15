@@ -1,4 +1,4 @@
-.PHONY: rebuild install_services uninstall_services frontend_build install_cron uninstall_cron daily_report weekly_report backfill_zones backfill_reports backfill_weeks update_activity backfill_activity_names backfill_health backfill fitness_status api frontend frontend_types weekly_data daily_data week_plans
+.PHONY: rebuild install_services uninstall_services frontend_build install_cron uninstall_cron daily_report weekly_report backfill_zones backfill_reports backfill_weeks update_activity backfill_activity_names backfill_health backfill fitness_status api frontend frontend_types weekly_data daily_data week_plans tokens
 
 # Rifa' la cache delle attivita' da tutti i FIT: mezz'ora, perche' rilegge
 # ogni file. Serve solo quando `LOGIC_VERSION` cambia, e la pagina lo dice da
@@ -143,6 +143,14 @@ weekly_report:
 #   make daily_data DAY=2026-10-07   (un giorno a scelta)
 daily_data:
 	uv run training-daily-data $(if $(DAY),--day $(DAY))
+
+# I gettoni spesi dai giri di Claude (todo 105), per giorno e per agente,
+# dal registro nella cartella dei dati. "mano" conta i giri non lanciati da
+# un timer: il tasto della pagina, il backfill, il comando senza --moment.
+#   make tokens               (ultimi 14 giorni)
+#   make tokens DAYS=30
+tokens:
+	uv run python -c "from training.api.refresh import print_tokens; print_tokens($(if $(DAYS),$(DAYS),14))"
 
 # I piani settimanali di summary/05.plan/, generati dal blocco di un goal
 # (todo 86). Li scrive un agente per settimana, uno alla volta, e il file

@@ -2,6 +2,7 @@
 name: w1_health
 description: Writes the Health section of the weekly report — whether the body held up over the seven days, judged from the week's average resting heart rate, HRV, breathing in sleep and stress. One section only; the orchestrator in src/training/api/refresh.py runs it.
 tools: Read, Write
+model: sonnet
 ---
 
 You write the **Health** section of the week: did the body hold up over these

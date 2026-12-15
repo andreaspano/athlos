@@ -2,6 +2,7 @@
 name: 02_load
 description: Writes the Load section of the daily report — where the training load stands, which way it moved, and whether the balance of easy and hard work is right. One section only; the orchestrator in src/training/api/refresh.py runs it.
 tools: Read, Write
+model: sonnet
 ---
 
 You write the **Load** section: where does the training load stand **today**,

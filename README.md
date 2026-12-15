@@ -713,13 +713,32 @@ del file. L'API li lancia **uno alla volta** con `claude -p` (il comando
 preparato i fatti una volta sola: un minuto e mezzo in tutto. Le regole che gli agenti condividono stanno in
 `.claude/agents/_style.md`.
 
+**Modello, sforzo e fatti sono fissati** (todo 105). Ogni agente dei report,
+e `p_week`, ha `model: sonnet` nel front matter; lo sforzo e' `EFFORT` in
+`api/refresh.py` (`--effort low`), lo stesso per tutti i giri. A ogni sezione
+non va piu' il file dei fatti intero: il suo ritaglio (`Section.facts` in
+`api/sections.py`) va dritto nel prompt, e il Summary, che legge i frammenti
+degli altri, non ne riceve. Un giro costa cosi' circa 10-12k gettoni per una
+card del corpo, 16k il Summary, 35k la Training: un giorno intero circa 95k,
+contro i circa 165k di prima, e quasi uguale da un giro all'altro.
+
+**Ogni giro di Claude lascia una riga** in `claude_tokens.jsonl`, nella
+cartella dei dati: agente, modello, i gettoni, l'esito e chi l'ha lanciato
+(`timer`, `button`, `backfill` o `hand`).
+
+```bash
+make tokens            # per giorno e per agente, ultimi 14 giorni
+make tokens DAYS=30
+```
+
 Ogni card ha anche **un tasto suo**, che rifa' solo quella sezione: una
 sessione invece di sette quando si vuole ritoccare un testo. Una sezione che
 fallisce tiene il testo che aveva e le altre si riscrivono lo stesso; il
 tasto di quella sezione lo segnala.
 
-**Dal 21 novembre 2026 le quattro card del corpo non le scrive Claude**
-(`LOCAL_FROM` in `api/sections.py`). Health, Load, Recovery e Fitness le
+**Dal 21 novembre al 13 dicembre 2026 le quattro card del corpo non le ha
+scritte Claude** (`LOCAL_FROM` e `LOCAL_UNTIL` in `api/sections.py`; dal 14
+dicembre sono tornate agli agenti di Claude). Health, Load, Recovery e Fitness le
 scrive il modello di casa — `llama3.1:8b` su ollama — e non con una domanda
 sola: ogni sezione e' spezzata in un paragrafo per misura, i pezzi si chiedono
 insieme e **la cucitura la fa Python** (`api/ollama.py`, i prompt in
@@ -729,9 +748,9 @@ che hanno fatti da raccontare. Di Claude restano il **Summary** — che legge i
 quattro frammenti appena scritti e da' il verdetto — e il **Training** della
 sera.
 
-E' una data e non una bandiera perche' `make backfill_reports` rifa' giorni
-passati: prima del 21 novembre quelle quattro sezioni restano di Claude, che
-e' la verita' storica.
+Sono due date e non una bandiera perche' `make backfill_reports` rifa'
+giorni passati: fuori da quella finestra le quattro sezioni restano di
+Claude, dentro di llama, che e' la verita' storica.
 
 **Le quattro della settimana esistono, e non sono ancora in produzione**
 (todo 101). `w1_health_split`, `w2_load_split`, `w3_recovery_split` e

@@ -2,6 +2,7 @@
 name: 07_summary
 description: Writes the Summary of the daily report — the verdict on the body this morning, decided from what Health, Load, Recovery and Fitness concluded. Runs last of the morning run; the orchestrator in src/training/api/refresh.py runs it.
 tools: Read, Write
+model: sonnet
 ---
 
 You write the **Summary**: the verdict on **the body**, read first and shown
