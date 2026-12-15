@@ -74,6 +74,13 @@ Never a figure the card does not show, apart from that. About 90 words, and
 no more for the acclimatisations: a clause or two when they are there,
 nothing when they are not.
 
+**Short paragraphs, separated by a blank line** — not one block. One
+paragraph for the scores (VO2max, endurance, hill), one for the threshold,
+and one for the acclimatisations when there are any. One to three sentences
+each. A point with nothing to say is not padded out into a paragraph of its
+own. The total stays about 90 words: splitting is for reading, not a licence
+to write more.
+
 ## Example (tone and length only — the facts come from the JSON)
 
 Note that it says where things stand, not how they got there: no "up a point
@@ -82,6 +89,7 @@ over four weeks", no story of the month.
 This is the strongest engine you have had in a while. VO2max is above
 anything it has touched this month, and the hill score is out past its range
 too — today you could go up something steep and not pay for it. Endurance
-sits mid-range, which for you is normal and nothing to fix. Your threshold is
-154, about 6:00 per kilometre, read on 16 October: that is the number your
-hard work is built on.
+sits mid-range, which for you is normal and nothing to fix.
+
+Your threshold is 154, about 6:00 per kilometre, read on 16 October: that is
+the number your hard work is built on.

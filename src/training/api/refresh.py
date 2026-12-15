@@ -57,6 +57,7 @@ from training.garmin.files import write_json, write_text
 from training.api.sections import (
     DAILY,
     LOCAL_FROM,
+    LOCAL_UNTIL,
     WEEKLY,
     Report,
     Section,
@@ -734,14 +735,14 @@ def _write_section(
     """Il frammento di una sezione, scritto da chi lo scrive, e com'e' andata.
 
     **Due scrittori, e la sezione dice qual e' il suo.** Le quattro card del
-    corpo del giorno — Health, Load, Recovery e Fitness — dal giorno di
-    `LOCAL_FROM` le scrive il modello di casa (`section.local`); tutto il
-    resto, e tutti i giorni prima di quello, un agente di Claude.
+    corpo del giorno — Health, Load, Recovery e Fitness — fra `LOCAL_FROM`
+    e `LOCAL_UNTIL` le scrive il modello di casa (`section.local`); tutto il
+    resto, e tutti i giorni fuori da quella finestra, un agente di Claude.
 
     La data non e' un dettaglio: `backfill_reports` rifa' giorni passati, e
     senza il confronto riscriverebbe con llama le card che Claude ha scritto
     in ottobre. Il perche' per esteso sta accanto a `LOCAL_FROM`."""
-    if section.local and subject >= LOCAL_FROM:
+    if section.local and LOCAL_FROM <= subject < LOCAL_UNTIL:
         return _write_local_section(section, subject, repo_root, folder, summary_dir, data_dir)
     claude = shutil.which("claude")
     if claude is None:

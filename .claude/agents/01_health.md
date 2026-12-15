@@ -39,11 +39,22 @@ Judge last night's HRV against its own band and leave the week out of it — no
 
 Never a figure the card does not show. About 100 words.
 
+**Short paragraphs, separated by a blank line** — not one block. The opening verdict
+stands alone as the first paragraph. Then one paragraph per measure worth a
+remark; the measures that are simply fine share one short closing paragraph.
+One to three sentences each. A point with nothing to say is not padded out
+into a paragraph of its own. The total stays about 100 words: splitting is for
+reading, not a licence to write more.
+
 ## Example (tone and length only — the facts come from the JSON)
 
 You are in good order this morning, with one thing I would keep an eye on.
+
 Resting heart rate at the quiet end of its range: that is a body recovering,
-and I will take it. Heart rate variability is the one I do not like — down at
-the low edge of its own range, which is fatigue that has not cleared rather
-than anything worse. Breathing in sleep a shade high, still inside, nothing
-on its own. Stress yesterday ordinary.
+and I will take it.
+
+Heart rate variability is the one I do not like — down at the low edge of its
+own range, which is fatigue that has not cleared rather than anything worse.
+
+Breathing in sleep a shade high, still inside, nothing on its own. Stress
+yesterday ordinary.
