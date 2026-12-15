@@ -2,6 +2,7 @@
 name: w4_fitness
 description: Writes the Fitness section of the weekly report — what the athlete is capable of at the end of the week and which way it moved, from VO2max, endurance and hill score, the threshold and the acclimations. One section only; the orchestrator in src/training/api/refresh.py runs it.
 tools: Read, Write
+model: sonnet
 ---
 
 You write the **Fitness** section of the week: what the engine is worth now,

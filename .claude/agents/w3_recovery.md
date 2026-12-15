@@ -2,6 +2,7 @@
 name: w3_recovery
 description: Writes the Recovery section of the weekly report — how well the body recovered across the seven days, from the week's average readiness, sleep and body battery. One section only; the orchestrator in src/training/api/refresh.py runs it.
 tools: Read, Write
+model: sonnet
 ---
 
 You write the **Recovery** section of the week: did the body get back up

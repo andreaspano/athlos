@@ -57,8 +57,6 @@ dire ad alta voce: **generare e' un gesto distruttivo**, il primo che tocca
 file dentro `summary/`."""
 
 import argparse
-import shutil
-import subprocess
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -84,7 +82,7 @@ from training.api.plans import (
 # Il lock dei lavori e il timeout di un agente sono quelli dei report: due
 # serie di `claude` sugli stessi file non si fanno, e fra processi diversi il
 # file e' l'unica cosa che lo impedisce.
-from training.api.refresh import TIMEOUT_SECONDS, _agent_env, _claim, _tail
+from training.api.refresh import _claim, log_tokens, run_claude
 
 # L'agente che scrive una settimana.
 AGENT = "p_week"
@@ -387,7 +385,9 @@ def _prompt(goal: dict, plan_dir: Path, week: Week, summary_dir: Path, target: P
     )
 
 
-def _write_week(repo_root: Path, prompt: str, target: Path, began: datetime) -> str | None:
+def _write_week(
+    repo_root: Path, data_dir: Path, prompt: str, target: Path, began: datetime
+) -> str | None:
     """Lancia l'agente su una settimana. Rende il motivo per cui non ha
     scritto, o `None`.
 
@@ -395,29 +395,24 @@ def _write_week(repo_root: Path, prompt: str, target: Path, began: datetime) -> 
     solo, i permessi di scrittura ristretti alla cartella dove il file deve
     nascere — e il controllo che il file sia stato scritto **adesso**, che
     uscire 0 non basta."""
-    claude = shutil.which("claude")
-    if claude is None:
-        return "il comando claude non e' nel PATH"
-    command = [
-        claude, "-p", "--agent", AGENT,
-        # Il doppio slash non e' un refuso: in una regola di permesso un
-        # percorso che comincia con `/` si intende relativo alla cartella del
-        # progetto, e per dire "assoluto" se ne mettono due.
-        "--allowedTools", "Read", f"Edit(/{target.parent.resolve()}/**)",
-        "--", prompt,
-    ]
-    try:
-        done = subprocess.run(
-            command, cwd=repo_root, stdin=subprocess.DEVNULL, capture_output=True,
-            text=True, timeout=TIMEOUT_SECONDS, env=_agent_env(),
-        )
-    except subprocess.TimeoutExpired:
-        return f"{AGENT} non ha finito in {TIMEOUT_SECONDS // 60} minuti"
-    if done.returncode != 0:
-        return _tail(done) or f"{AGENT} e' uscito con {done.returncode}"
-    if not (target.exists() and target.stat().st_mtime >= began.timestamp()):
-        return f"{AGENT} ha finito senza scrivere {target.name}"
-    return None
+    # Lo lancia `refresh.run_claude` (todo 105): lo sforzo fissato e il
+    # conto del giro nel registro dei gettoni, come le sezioni dei report.
+    # Il doppio slash non e' un refuso: in una regola di permesso un
+    # percorso che comincia con `/` si intende relativo alla cartella del
+    # progetto, e per dire "assoluto" se ne mettono due.
+    problem, usage = run_claude(
+        AGENT, ["--allowedTools", "Read", f"Edit(/{target.parent.resolve()}/**)"],
+        prompt, repo_root,
+    )
+    if problem is None and not (
+        target.exists() and target.stat().st_mtime >= began.timestamp()
+    ):
+        problem = f"{AGENT} ha finito senza scrivere {target.name}"
+    log_tokens(
+        data_dir, report="plan", period=target.stem, section="week", agent=AGENT,
+        moment=None, by="hand", ok=problem is None, message=problem, **usage,
+    )
+    return problem
 
 
 def generate(
@@ -467,6 +462,7 @@ def generate(
             began = datetime.now()
             problem = _write_week(
                 repo_root,
+                data_dir,
                 _prompt(goal, plan_dir, week, summary_dir, staged, previous),
                 staged,
                 began,

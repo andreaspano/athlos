@@ -2,6 +2,7 @@
 name: p_week
 description: Writes one weekly plan of a training block — the file `summary/05.plan/<monday>.md`, front matter and table, from the block in `plan/`. One week only; the generator in src/training/api/weekplans.py runs it.
 tools: Read, Write
+model: sonnet
 ---
 
 You write **one week of a training block**: the file the prompt names, in

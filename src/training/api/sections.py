@@ -50,6 +50,24 @@ class Section:
     # una che c'e' ma e' di un'altra sezione metterebbe nella card del corpo
     # il testo di un'altra misura senza che niente lo dica.
     local: str | None = None
+    # **I fatti che l'agente riceve** (todo 105): le chiavi del JSON del
+    # periodo, con il punto per scendere di un livello (`morning.sleep_hours`).
+    # Il ritaglio lo fa `refresh._slice` e va dritto nel prompt: prima ogni
+    # agente leggeva il file intero, e i fatti erano la parte piu' grossa del
+    # costo fisso di un giro (circa 8k gettoni di scrittura di cache, letti
+    # con i numeri di riga dello strumento Read).
+    #
+    # **Scritte per esteso, non ricavate**, per la stessa ragione di
+    # `local`: una chiave sbagliata e' una misura che l'agente da' per
+    # mancante mentre la card accanto la mostra. Vuota per chi legge i
+    # frammenti degli altri (il Summary): il suo soggetto sono le sezioni, e
+    # il suo agente dice di non andare oltre.
+    #
+    # **Non sono i ritagli del modello di casa** (`ollama.health_facts` e
+    # gli altri): quelli sono tarati per llama — aggiungono `where`, tolgono
+    # i giorni di riposo che il prompt di Claude della Load usa — e per la
+    # settimana non ce ne sono.
+    facts: tuple[str, ...] = ()
 
 
 # Nell'ordine in cui si leggono nella pagina.
@@ -64,11 +82,44 @@ class Section:
 # c'e' piu', e le regole di deroga del piano non le applica piu' nessuno.
 SECTIONS: tuple[Section, ...] = (
     Section("summary", "Summary", "07_summary", True),
-    Section("training", "Training", "05_training", False, writes_verdict=True, reads_plan=True),
-    Section("recovery", "Recovery", "03_recovery", False, local="recovery_split"),
-    Section("health", "Health", "01_health", False, local="health_split"),
-    Section("load", "Load", "02_load", False, local="load_split"),
-    Section("fitness", "Fitness", "04_fitness", False, local="fitness_split"),
+    Section(
+        "training", "Training", "05_training", False, writes_verdict=True, reads_plan=True,
+        facts=(
+            "day", "weekday", "sessions", "hr_zones", "missing",
+            "recent.last_activity_before_today",
+            "recent.days_since_last_activity_before_today",
+        ),
+    ),
+    Section(
+        "recovery", "Recovery", "03_recovery", False, local="recovery_split",
+        facts=(
+            "day", "weekday", "alerts", "missing",
+            "morning.readiness", "morning.sleep_hours",
+            "morning.body_battery_morning", "morning.body_battery_low_yesterday",
+        ),
+    ),
+    Section(
+        "health", "Health", "01_health", False, local="health_split",
+        facts=(
+            "day", "weekday", "alerts", "missing",
+            "morning.resting_hr", "morning.hrv_last_night",
+            "morning.resp_sleep", "morning.stress_avg_yesterday",
+        ),
+    ),
+    Section(
+        "load", "Load", "02_load", False, local="load_split",
+        facts=(
+            "day", "weekday", "load", "missing",
+            "recent.rest_days_last_7",
+            "recent.last_hard_session_before_today",
+            "recent.days_since_last_hard_session_before_today",
+            "recent.hard_session_rule",
+        ),
+    ),
+    Section(
+        "fitness", "Fitness", "04_fitness", False, local="fitness_split",
+        facts=("day", "weekday", "fitness", "missing"),
+    ),
 )
 
 # **Il giorno da cui le quattro card del corpo le scrive il modello di casa**
@@ -105,11 +156,26 @@ LOCAL_UNTIL = date(2026, 12, 14)
 # sei sezioni raccontano, nessuna prescrive.
 WEEK_SECTIONS: tuple[Section, ...] = (
     Section("summary", "Summary", "w7_summary", True),
-    Section("training", "Training", "w5_training", False, writes_verdict=True),
-    Section("recovery", "Recovery", "w3_recovery", False),
-    Section("health", "Health", "w1_health", False),
-    Section("load", "Load", "w2_load", False),
-    Section("fitness", "Fitness", "w4_fitness", False),
+    Section(
+        "training", "Training", "w5_training", False, writes_verdict=True,
+        facts=("week", "training", "activities", "days", "four_weeks"),
+    ),
+    Section(
+        "recovery", "Recovery", "w3_recovery", False,
+        facts=("week", "health_days", "coverage", "measures", "days"),
+    ),
+    Section(
+        "health", "Health", "w1_health", False,
+        facts=("week", "health_days", "coverage", "measures"),
+    ),
+    Section(
+        "load", "Load", "w2_load", False,
+        facts=("week", "load", "zones", "training", "four_weeks"),
+    ),
+    Section(
+        "fitness", "Fitness", "w4_fitness", False,
+        facts=("week", "fitness", "vo2max"),
+    ),
 )
 
 # Nell'ordine in cui si lanciano, che e' quello dei numeri degli agenti e non
@@ -320,6 +386,12 @@ for _report in (DAILY, WEEKLY):
     _keys = [k for _moment, keys in _report.backfill for k in keys]
     assert len(_keys) == len(set(_keys)), f"{_report.name}: una sezione due volte nel backfill"
     assert set(_keys) == {s.key for s in _report.sections}, f"{_report.name}: backfill incompleto"
+    # Chi guarda i numeri ha il suo ritaglio, chi legge i frammenti no (todo
+    # 105): una sezione nuova senza `facts` scriverebbe senza dati.
+    for _section in _report.sections:
+        assert bool(_section.facts) != _section.reads_fragments, (
+            f"{_report.name}: {_section.key} senza fatti, o un verdetto con i fatti"
+        )
 
 
 # L'ora da cui una giornata si considera alle spalle. Serve alla **voce** del
