@@ -42,11 +42,22 @@ so say *you are coming off a run of short nights*, not a number.
 Never a figure the card does not show — no sleep score, no count of short
 nights, no rest days, no days since the last hard session. About 80 words.
 
+**Short paragraphs, separated by a blank line** — not one block. The verdict on how ready
+you woke up comes first, with readiness; then one paragraph for the night,
+one for the body battery.
+One to three sentences each. A point with nothing to say is not padded out
+into a paragraph of its own. The total stays about 80 words: splitting is for
+reading, not a licence to write more.
+
 ## Example (tone and length only — the facts come from the JSON)
 
 You woke up ready enough, not sharp. Readiness sits inside its usual range
 but at the low edge of it, which is a body that has not quite finished the
-job. The night was the good part: longer than you normally get, and that is
-where the recovery came from. You emptied the battery further than usual
-yesterday — that is what the session cost — and still woke up at the top of
-your range, so the system refilled anyway.
+job.
+
+The night was the good part: longer than you normally get, and that is where
+the recovery came from.
+
+You emptied the battery further than usual yesterday — that is what the
+session cost — and still woke up at the top of your range, so the system
+refilled anyway.

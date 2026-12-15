@@ -48,14 +48,23 @@ The sessions themselves are Training's, recovery is Recovery's, and **VO2max
 and the scores are Fitness's** — `load.vo2max_change` is in your slice of the
 JSON for historical reasons, and it is not yours to report. About 80 words.
 
+**Short paragraphs, separated by a blank line** — not one block. One paragraph for how
+much you are carrying, one for the balance of easy and hard work, and, when
+there is one, one for what it means for the next days.
+One to three sentences each. A point with nothing to say is not padded out
+into a paragraph of its own. The total stays about 80 words: splitting is for
+reading, not a licence to write more.
+
 ## Example (tone and length only — the facts come from the JSON)
 
 Note that it describes today's shape and never the month: no "since last
 week", no story of how the load got here.
 
 You are carrying about what you usually carry, so nothing here says back off.
+
 The shape of it is the problem: the easy aerobic work sits above the top of
 its usual range while the sharp end has fallen below the bottom of its own.
-That builds a base and no ceiling. With three rest days in the last seven
-there is room for it, so the next quality day matters more than another long
-easy hour.
+That builds a base and no ceiling.
+
+With three rest days in the last seven there is room for it, so the next
+quality day matters more than another long easy hour.
