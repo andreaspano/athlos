@@ -718,9 +718,35 @@ e `p_week`, ha `model: sonnet` nel front matter; lo sforzo e' `EFFORT` in
 `api/refresh.py` (`--effort low`), lo stesso per tutti i giri. A ogni sezione
 non va piu' il file dei fatti intero: il suo ritaglio (`Section.facts` in
 `api/sections.py`) va dritto nel prompt, e il Summary, che legge i frammenti
-degli altri, non ne riceve. Un giro costa cosi' circa 10-12k gettoni per una
-card del corpo, 16k il Summary, 35k la Training: un giorno intero circa 95k,
-contro i circa 165k di prima, e quasi uguale da un giro all'altro.
+degli altri, non ne riceve.
+
+**Un passo solo: l'agente risponde, il file lo scrive Python** (todo 106).
+Gli agenti dei report girano **senza strumenti** — `--tools ""` nel comando e
+`tools:` vuoto nel front matter, che e' la forma che il comando rispetta
+(togliere la chiave invece li ridarebbe tutti) — e quello che serve sta tutto
+nel prompt: i fatti, il piano della settimana per la Training del giorno
+(fra `<plan>`), i frammenti degli altri per il Summary (ognuno fra
+`<section>`, senza il francobollo del todo 99, che toglie `_fragments`). Il
+testo e' la risposta dell'agente, e il frammento lo scrive
+`_write_section` con `write_text`.
+
+Prima ogni giro faceva due o tre passi — lo strumento Write pretende di aver
+letto il file che sovrascrive, il piano e i frammenti si aprivano con Read, e
+dopo uno strumento serve un altro passo per chiudere — e a ogni passo il
+modello si rileggeva tutto il contesto: circa l'80% dei gettoni era rilettura
+della cache. Un giro costa cosi' **3,5-4k gettoni per una card del corpo, 3,3k
+il Summary, 10k la Training**: un giorno intero circa 29k, contro i circa 95k
+del todo 105 e i 165k di prima; una settimana circa 26k. Nel registro
+(`make tokens`) si vede dal campo `turns`, che adesso e' 1 per ogni sezione.
+
+Siccome il file lo scrive Python, i controlli stanno sul testo e non piu' sul
+file (`_rejected`): una risposta vuota, che comincia con un titolo, dentro un
+recinto di codice o con un preambolo e' un giro fallito, **e il frammento
+vecchio resta dov'e'**. Per la Training si controlla anche la riga
+`verdict:`, con la stessa regola con cui `api/app.py` la toglie: una parola
+fuori dalle cinque vorrebbe dire una card senza faccia. Il guasto che il todo
+105 aveva visto — la Fitness che risponde il testo giusto e non scrive il
+file — qui non esiste piu': rispondere **e'** il comportamento giusto.
 
 **Ogni giro di Claude lascia una riga** in `claude_tokens.jsonl`, nella
 cartella dei dati: agente, modello, i gettoni, l'esito e chi l'ha lanciato
@@ -913,6 +939,11 @@ numeri, e quello che era previsto non li cambia. Nemmeno il Training della
 settimana, dove il confronto e' con la forma dei sette giorni, un'altra
 domanda.
 
+Nel prompt ci va **il contenuto del file**, fra due tag `<plan>` (todo 106),
+e non piu' il percorso con l'ordine di aprirlo: quel Read era un passo di
+modello in piu', cioe' il contesto intero della Training ricevuto due volte,
+per un file che l'orchestratore ha gia' sottomano.
+
 Nessun file, nessuna frase nel prompt: i giorni fuori da un blocco si scrivono
 come prima, dalle sole sedute presenti e passate. All'agente non si dice
 **ne' che un piano c'e' ne' che non c'e'**: "per questo giorno non era
@@ -1018,7 +1049,11 @@ fuori -2. Da cui il fatto che il Load **non prende mai `perfect` ne'
 solito».
 
 Il **Summary** non ha misure sue: e' la media delle quattro card, che e'
-esattamente quello che fa il suo agente leggendo i frammenti.
+esattamente quello che fa il suo agente coi frammenti degli altri, che dal
+todo 106 riceve nel prompt (`Section.fragments`). Quelli del corpo per il
+giorno — **la Training no**, che il Report e' il corpo e la seduta ha la sua
+pagina, e non dargliela e' il modo sicuro di farglielo rispettare; per la
+settimana anche la Training, che li' il verdetto e' sui sette giorni interi.
 
 Il **Comment** invece non ha numeri, ha un giudizio, e la parola la scrive
 chi il giudizio lo da': l'agente della Training comincia il frammento con una
@@ -1026,7 +1061,9 @@ riga `verdict: high`, che `api/app.py` toglie dal testo e manda alla pagina
 in un campo suo. La riga la chiede il **prompt** dell'orchestratore e non il
 solo file dell'agente: `_style.md`, che viene attaccato dopo, dice "solo il
 corpo, nessun preambolo", e con la sola istruzione nell'agente il frammento
-tornava senza. I report scritti prima non ce l'hanno e la loro card resta
+tornava senza. Dal todo 106 la parola si controlla anche quando arriva
+(`refresh._rejected`): se non e' una delle cinque il giro e' fallito, perche'
+sarebbe una card senza faccia. I report scritti prima non ce l'hanno e la loro card resta
 senza faccia, che e' meglio di un voto inventato adesso su un testo di
 ottobre.
 

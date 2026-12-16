@@ -34,6 +34,12 @@ Dal todo 105 gli agenti non aprono quel file: ognuno riceve nel prompt il
 suo ritaglio (`Section.facts`), e ogni giro lascia il suo conto in
 `TOKEN_LOG_FILENAME`.
 
+**E dal todo 106 non aprono niente affatto**: girano senza strumenti, tutto
+quello che serve sta nel prompt (i fatti, il piano della settimana, i
+frammenti degli altri) e il frammento lo scrive questo modulo con quello che
+l'agente risponde. Ogni giro e' cosi' **un passo solo** invece di due o tre,
+e un passo in meno e' tutto il contesto riletto in meno.
+
 Lo stato resta in memoria: se il server si riavvia torna `idle`. Lo stdin e'
 chiuso, cosi' un login Garmin scaduto non si ferma ad aspettare una
 password."""
@@ -155,20 +161,26 @@ LOCK_FILENAME = ".refresh.lock"
 
 def run_claude(
     agent: str, options: list[str], prompt: str, repo_root: Path
-) -> tuple[str | None, dict]:
-    """Lancia un agente di Claude e rende l'eventuale problema e il conto del
-    giro: il modello e i gettoni, da `--output-format json` (todo 105).
+) -> tuple[str | None, dict, str]:
+    """Lancia un agente di Claude e rende l'eventuale problema, il conto del
+    giro (il modello e i gettoni, da `--output-format json`, todo 105) e
+    **quello che l'agente ha risposto**.
 
     E' l'unico posto che lancia `claude` per i report e per i piani
     (`weekplans`): lo sforzo (`EFFORT`), stdin chiuso, il timeout, l'ambiente
     dell'abbonamento. **Se il giro e' andato lo dice il chiamante**, che sa
-    quale file doveva nascere: qui si sa solo com'e' uscito il comando.
+    cosa doveva tornare: qui si sa solo com'e' uscito il comando.
+
+    La risposta e' il campo `result` del JSON. Per i report (todo 106) **e'
+    il testo della sezione**, e il file lo scrive Python; per `p_week`, che
+    gli strumenti ce li ha ancora, e' quello che l'agente racconta di aver
+    fatto, e non la guarda nessuno.
 
     Il conto viene anche dai giri falliti, se il comando ha fatto in tempo a
     darlo: un giro che spende e poi non scrive costa lo stesso."""
     claude = shutil.which("claude")
     if claude is None:
-        return "The claude command is not on the PATH of the API.", {}
+        return "The claude command is not on the PATH of the API.", {}, ""
     command = [
         claude, "-p", "--agent", agent,
         "--effort", EFFORT, "--output-format", "json",
@@ -181,14 +193,14 @@ def run_claude(
             text=True, timeout=TIMEOUT_SECONDS, env=_agent_env(),
         )
     except subprocess.TimeoutExpired:
-        return f"{agent} did not finish in {TIMEOUT_SECONDS // 60} minutes.", {}
+        return f"{agent} did not finish in {TIMEOUT_SECONDS // 60} minutes.", {}, ""
     answer = _answer(result.stdout)
     usage = _usage(answer)
+    said = answer.get("result") if isinstance(answer.get("result"), str) else ""
     if result.returncode != 0 or answer.get("is_error"):
-        said = answer.get("result") if isinstance(answer.get("result"), str) else None
         tail = "\n".join(said.strip().splitlines()[-MESSAGE_LINES:]) if said else _tail(result)
-        return tail or f"{agent} exited with {result.returncode}.", usage
-    return None, usage
+        return tail or f"{agent} exited with {result.returncode}.", usage, ""
+    return None, usage, said
 
 
 def _answer(stdout: str) -> dict:
@@ -267,31 +279,6 @@ def _slice(payload: dict, paths: tuple[str, ...]) -> dict:
         if isinstance(inner, dict) and sub in inner:
             out.setdefault(top, {})[sub] = inner[sub]
     return out
-
-
-def _allowed_tools(kind: Report, summary_dir: Path) -> list[str]:
-    """Agli agenti serve leggere (i fatti e i frammenti degli altri) e
-    scrivere il proprio frammento, **solo dentro la cartella del suo
-    report**. I permessi sui file si controllano solo con regole
-    `Edit(...)`: una regola `Write(...)` Claude Code la accetta e non la
-    guarda mai. Niente Bash: i dati e i fatti li prepara questo modulo, una
-    volta per tutti.
-
-    **Il glob e' assoluto**, e dal todo 65 non puo' piu' non esserlo. Era
-    `Edit(summary/<cartella>/**)`, relativo, e funzionava perche' gli agenti
-    girano con `cwd` nella radice del repo e `summary/` stava li' sotto.
-    Adesso i report stanno nella cartella dei dati: il prompt da' gia' un
-    percorso assoluto, e con un glob relativo nessuna scrittura lo
-    soddisferebbe piu'. Il guasto sarebbe muto — non un errore di percorso,
-    ma otto sezioni che "non hanno scritto" (vedi il controllo in fondo a
-    `_write_section`)."""
-    # Il doppio slash non e' un refuso: nelle regole di permesso un percorso
-    # che comincia con `/` si intende **relativo alla cartella del progetto**,
-    # e per dire "assoluto" se ne mette due. Senza, la regola diventa
-    # `<repo>/home/andrea/...`, che non esiste, l'agente chiede un permesso
-    # che nessuno puo' dargli (gira senza terminale) e finisce dicendo di non
-    # aver scritto. Provato: con uno slash no, con due si'.
-    return ["Read", f"Edit(/{Path(summary_dir).resolve() / kind.folder}/**)"]
 
 
 @contextlib.contextmanager
@@ -535,13 +522,13 @@ def _run(
                         )
                         good, problem = _write_section(
                             kind, section, subject, moment, repo_root, facts, folder,
-                            began, Path(summary_dir), Path(data_dir), by,
+                            Path(summary_dir), Path(data_dir), by,
                         )
                         # Il francobollo va sul testo appena scritto, dopo
-                        # che `_write_section` ha controllato che l'agente
-                        # l'abbia davvero scritto (todo 99): su un frammento
-                        # fallito resta quello del giro che l'aveva scritto,
-                        # che e' la verita' — quel testo viene da quei dati.
+                        # che `_write_section` l'ha scritto (todo 99): su un
+                        # frammento fallito resta quello del giro che l'aveva
+                        # scritto, che e' la verita' — quel testo viene da
+                        # quei dati.
                         if good:
                             _stamp(folder / f"{section.key}.md", data_as_of, began)
                         _set(
@@ -738,19 +725,32 @@ def _planned(
     Un piano che non c'e' rende la stringa vuota, e il prompt torna quello di
     sempre: all'agente non si dice ne' che un piano esiste ne' che non esiste.
     Dirgli "per questo giorno non c'era un piano" sarebbe peggio di tacere —
-    e' la frase che sul 27 ottobre ha sviato il verdetto."""
+    e' la frase che sul 27 ottobre ha sviato il verdetto. Vale anche per un
+    file che non si riesce a leggere: e' un piano che per l'agente non c'e'.
+
+    **Nel prompt ci va il contenuto** (todo 106), fra due tag come i fatti, e
+    non piu' il percorso con l'ordine di aprirlo. Quel Read era un passo di
+    modello in piu', cioe' tutto il contesto della Training ricevuto due
+    volte, per un file che Python ha gia' sottomano."""
     if summary_dir is None:
         return ""
-    if section.reads_plan:
-        plan = week_plan_path(summary_dir, subject)
-        if plan is None:
-            return ""
-        return (
-            f"The plan for the week is in {plan}: the session it lists for "
-            f"{subject.isoformat()} is what this one was meant to be. Read it, and judge "
-            f"the session against it as well as against the past ones. "
-        )
-    return ""
+    if not section.reads_plan:
+        return ""
+    plan = week_plan_path(summary_dir, subject)
+    if plan is None:
+        return ""
+    try:
+        text = plan.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+    if not text:
+        return ""
+    return (
+        f"The plan for the week is below, between <plan> tags: the session it lists for "
+        f"{subject.isoformat()} is what this one was meant to be. Judge the session "
+        f"against it as well as against the past ones.\n\n"
+        f"<plan>\n{text}\n</plan>\n\n"
+    )
 
 
 # La riga del voto, che la Training scrive in cima al suo frammento (todo
@@ -764,11 +764,53 @@ def _planned(
 # cosa che l'agente legge ed e' la piu' specifica, e chiedere qui una cosa
 # che qui si toglie tiene le due meta' nello stesso posto.
 VERDICT_LINE = (
-    "Begin the file with one line, `verdict: ` and one of terrible, low, medium, high, "
+    "Begin your reply with one line, `verdict: ` and one of terrible, low, medium, high, "
     "perfect, then a blank line, then your text. That line is not part of the body: it is "
     "taken off when the report is composed, and becomes the face on your card. Your agent "
     "file says how to choose the word. "
 )
+
+
+def _fragments(kind: Report, section: Section, folder: Path) -> str:
+    """I frammenti che `section` riceve nel prompt (todo 106), ognuno fra due
+    tag col nome della sua sezione.
+
+    Li legge il Summary, del giorno e della settimana, e quali sono lo dice
+    il registro (`Section.fragments`): quelli del corpo per il giorno, anche
+    la Training per la settimana. Prima il prompt dava la cartella e l'agente
+    apriva i file con Read — quattro o cinque passi di modello, cioe' il
+    contesto intero riletto a ogni file.
+
+    **Il francobollo del todo 99 lo toglie qui**, con la stessa funzione di
+    chi compone il report (`app._stamp`): sono due date messe dal programma,
+    non parte della sezione, e finora l'agente aveva l'ordine di saltarle da
+    solo. Un ordine che non si puo' sbagliare e' meglio di uno da rispettare.
+
+    **Un frammento che manca o e' vuoto non entra**, e non si dice che manca:
+    il Summary non gira affatto se una sezione di questo giro e' fallita
+    (`_run`), quindi qui i buchi sono sezioni di un giro che non c'e' stato —
+    e un elenco di assenze diventerebbe il soggetto del verdetto.
+
+    Il verdetto della Training (todo 92) resta in cima al suo frammento: alla
+    settimana arriva come arrivava quando il file lo apriva l'agente."""
+    # Importato qui e non in testa: `app` importa questo modulo, e in testa
+    # sarebbe un giro chiuso. Quando si arriva a chiamarla, `app` e' gia'
+    # caricato (l'API) oppure si carica adesso (il comando da terminale).
+    from training.api.app import _stamp as _strip_stamp
+
+    blocks = []
+    for key in section.fragments:
+        other = kind.by_key[key]
+        try:
+            body = (folder / f"{key}.md").read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+        _, body = _strip_stamp(body)
+        body = body.strip()
+        if not body:
+            continue
+        blocks.append(f'<section name="{other.title}">\n{body}\n</section>')
+    return "\n\n".join(blocks)
 
 
 def _prompt(
@@ -779,28 +821,39 @@ def _prompt(
     facts: dict,
     folder: Path,
     summary_dir: Path | None = None,
+    fragments: str = "",
 ) -> str:
-    """Il prompt di una sezione: il periodo, la voce del giro, il piano se
-    lo legge, **i suoi fatti** e il file dove scrivere.
+    """Il prompt di una sezione: il periodo, la voce del giro, **i suoi
+    fatti** o i frammenti degli altri, e il piano della settimana se lo
+    legge.
 
     **I fatti stanno nel prompt** (todo 105), ritagliati da `Section.facts`.
     Prima il prompt dava il percorso del file intero e l'agente lo leggeva
     con Read: un passo in piu', e tutto il periodo per ogni sezione. I file
     degli agenti continuano a dire "the facts file": e' lo stesso JSON, solo
     la sua parte. Chi legge i frammenti (il Summary) i fatti non li riceve
-    affatto: il suo soggetto sono le sezioni.
+    affatto: il suo soggetto sono le sezioni, e nel prompt ci sono quelle.
 
-    **Il file, con lo strumento Write, detto per esteso.** Con i fatti nel
-    prompt l'agente non deve piu' aprire niente, e a sforzo basso e' capitato
-    (15 dicembre, Fitness) che scrivesse il testo giusto come risposta e
-    finisse li', senza file: un giro fallito con il testo buttato."""
+    **E l'agente risponde, non scrive** (todo 106): il file lo scrive Python
+    con quello che torna (`_write_section`). Dire "scrivi nel file con Write"
+    costava due passi — il Read del frammento vecchio che Write pretende, e
+    un ultimo giro per chiudere dopo lo strumento — e a sforzo basso capitava
+    (15 dicembre, Fitness) che l'agente rispondesse il testo giusto e non
+    scrivesse niente: un giro fallito con il testo buttato. Adesso rispondere
+    **e'** il comportamento giusto.
+
+    Il percorso del file resta nel prompt, come una cosa che l'agente sa e
+    non deve fare: e' il suo frammento, e sapere come si chiama aiuta a non
+    scrivere un titolo."""
     where = (
-        f"Write the body of the section (no `## ` heading) to {folder / f'{section.key}.md'} "
-        "with the Write tool (Read that file first if it already exists): only the file "
-        "counts, and text left in your reply is thrown away."
+        "Reply with the body of the section (no `## ` heading) and nothing else: your reply "
+        f"is the text, and the program writes it to {folder / f'{section.key}.md'} for you. "
+        "You have no tools and nothing to open."
     )
     if section.writes_verdict:
         where = VERDICT_LINE + where
+    # Il piano in coda al prompt e non in mezzo alla prima frase: adesso e'
+    # un blocco fra due tag come i fatti, non una frase.
     planned = _planned(kind, section, subject, summary_dir)
     when = kind.moment_lines[moment]
     period = kind.period(subject)
@@ -808,17 +861,19 @@ def _prompt(
         return (
             f"Write the {section.title} part of the {kind.what} for {period}. "
             f"{when} "
-            f"The other sections are already written in {folder}: read them, they are your "
-            f"input. {planned}{where}"
+            "The other sections are already written, and they are below, each between "
+            f"<section> tags: they are your input. {where}\n\n"
+            f"{fragments}"
         )
     return (
         f"Write the {section.title} section of the {kind.what} for {period}. "
         f"{when} "
-        f"{planned}{where} Do not run anything.\n\n"
+        f"{where}\n\n"
         "Your part of the facts file is below, as JSON: it is everything you need about the "
         "numbers, so do not look for another facts file.\n\n"
         f"<facts>\n{json.dumps(facts, ensure_ascii=False, separators=(',', ':'))}\n</facts>"
-    )
+        f"\n\n{planned}"
+    ).rstrip() + "\n"
 
 
 def _write_local_section(
@@ -889,7 +944,6 @@ def _write_section(
     repo_root: Path,
     facts: Path,
     folder: Path,
-    began: datetime,
     summary_dir: Path,
     data_dir: Path,
     by: str = "hand",
@@ -910,18 +964,33 @@ def _write_section(
         payload = json.loads(facts.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         return False, f"The facts could not be read: {exc}"
-    problem, usage = run_claude(
+    problem, usage, said = run_claude(
         section.agent,
         [
             "--append-system-prompt-file", str(repo_root / STYLE_FILE),
-            "--allowedTools", *_allowed_tools(kind, summary_dir),
+            # **Nessuno strumento** (todo 106): l'agente risponde e basta. Con
+            # gli strumenti ogni giro faceva due o tre passi — il Read del
+            # frammento vecchio che Write pretende, il Read del piano o dei
+            # frammenti degli altri, e un ultimo passo per chiudere — e a ogni
+            # passo il modello si rileggeva tutto il contesto: circa l'80% dei
+            # gettoni di un giro erano riletture della cache. `--tools ""`
+            # spegne tutto il set (`""` e' proprio il modo che il comando
+            # documenta), e il front matter degli agenti dei report ha `tools:`
+            # vuoto, che e' la forma che il comando rispetta: togliere la
+            # chiave invece li ridarebbe tutti.
+            "--tools", "",
         ],
         _prompt(kind, section, subject, moment, _slice(payload, section.facts), folder,
-                summary_dir),
+                summary_dir, _fragments(kind, section, folder)),
         repo_root,
     )
     if problem is None:
-        problem = _unwritten(section, folder, began)
+        problem = _rejected(section, said)
+    if problem is None:
+        try:
+            write_text(folder / f"{section.key}.md", said.strip() + "\n")
+        except OSError as exc:
+            problem = f"Could not write {section.key}.md: {exc}"
     log_tokens(
         data_dir, report=kind.name, period=subject.isoformat(), section=section.key,
         agent=section.agent, moment=moment, by=by, ok=problem is None, message=problem,
@@ -930,19 +999,51 @@ def _write_section(
     return problem is None, problem
 
 
-def _unwritten(section: Section, folder: Path, began: datetime) -> str | None:
-    """Perche' il frammento di `section` non conta come scritto, o niente."""
-    # L'uscita 0 non basta: il frammento deve essere stato scritto adesso, e
-    # deve avere dentro qualcosa. Un file vuoto passava per scritto, contava
-    # come sezione fatta, e in piu' copriva il frammento col nome vecchio
-    # (`_fragment_path`), lasciando la card bianca con il testo di prima
-    # irraggiungibile. Le altre due funzioni che dicono "scritto"
-    # (`_written`) chiede la dimensione da sempre.
-    fragment = folder / f"{section.key}.md"
-    if not (fragment.exists() and fragment.stat().st_mtime >= began.timestamp()):
-        return f"{section.agent} finished without writing {fragment.name}."
-    if fragment.stat().st_size == 0:
-        return f"{section.agent} wrote {fragment.name} empty."
+# Un preambolo si riconosce dalla prima riga: "Here is the section", "Here's
+# the Health section". Due parole e non una frase intera, perche' il seguito
+# cambia ogni volta e il principio no.
+_PREAMBLE = ("here is", "here's", "here are")
+
+
+def _rejected(section: Section, said: str) -> str | None:
+    """Perche' la risposta dell'agente non si scrive, o niente.
+
+    Dal todo 106 il frammento lo scrive Python, quindi non c'e' piu' un file
+    da controllare: i controlli che erano su quello (`_unwritten`: scritto
+    adesso, non vuoto) diventano controlli sul testo, e **si scrive niente
+    piuttosto che una card con la frase sbagliata in cima**. Il frammento
+    vecchio resta dov'e', che e' quello che succedeva quando l'agente non
+    scriveva.
+
+    Poche regole, tenute strette: niente testo, un titolo o un recinto di
+    codice al posto del corpo, un preambolo. Tutte e tre sono cose che si
+    vedono in cima alla card e che chi compone il report non toglie —
+    `_style.md` le vieta gia', e questo e' il controllo che quel divieto sia
+    stato rispettato. Niente di piu' ingegnoso: un controllo sul contenuto
+    del testo diventerebbe un secondo redattore, e sbaglierebbe."""
+    body = said.strip()
+    if not body:
+        return f"{section.agent} replied with nothing."
+    # Il voto della Training sta davanti al corpo (todo 92) e si toglie prima
+    # di guardare com'e' fatto il corpo. **La parola si controlla qui** con la
+    # stessa regola di chi compone il report: una delle cinque o niente faccia,
+    # e una card senza faccia e' un pezzo di questa sezione che manca.
+    if section.writes_verdict:
+        # Importato qui per il giro chiuso, come in `_fragments`.
+        from training.api.app import _verdict
+
+        word, body = _verdict(body)
+        if word is None:
+            return f"{section.agent} did not begin with a `verdict:` line of the five words."
+        if not body:
+            return f"{section.agent} replied with a verdict and no text."
+    first = body.splitlines()[0].strip().lower()
+    if body.startswith("#"):
+        return f"{section.agent} replied with a heading instead of the body."
+    if body.startswith("```"):
+        return f"{section.agent} replied inside a code fence."
+    if first.startswith(_PREAMBLE):
+        return f"{section.agent} replied with a preamble: {first[:60]!r}."
     return None
 
 

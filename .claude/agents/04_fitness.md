@@ -1,7 +1,7 @@
 ---
 name: 04_fitness
 description: Writes the Fitness section of the daily report — what the athlete is capable of and which way it is trending, from VO2max, endurance and hill score and the lactate threshold. One section only; the orchestrator in src/training/api/refresh.py runs it.
-tools: Read, Write
+tools:
 model: sonnet
 ---
 
