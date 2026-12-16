@@ -1,7 +1,7 @@
 ---
 name: w5_training
 description: Writes the Training section of the weekly report — the shape of the week's work: how many sessions, how much time, which sports, how the hard and easy days fell. One section only; the orchestrator in src/training/api/refresh.py runs it.
-tools: Read, Write
+tools:
 model: sonnet
 ---
 

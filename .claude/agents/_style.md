@@ -7,12 +7,15 @@ belongs to, these rules say how the house writes.
 
 ## What you produce
 
+- **Your reply is the section, and nothing else is.** You have no tools: you
+  do not open files and you do not write one. The program takes what you
+  answer and writes it to the file the prompt names, exactly as it stands.
 - **Only the body of your section.** No `## ` heading, no title: whoever
   composes the report puts the heading on. No preamble, no sign-off, no
-  "here is the section".
+  "here is the section". A reply that opens with any of those is thrown away
+  and the card keeps the text it had — the first line of your answer is the
+  first line of the card.
 - **One paragraph**, unless your own instructions give you another shape.
-- Write it to the file the prompt names, with Write. Read the file first if
-  it already exists. Nothing else on disk is yours to touch.
 
 ## Voice
 

@@ -68,6 +68,22 @@ class Section:
     # i giorni di riposo che il prompt di Claude della Load usa — e per la
     # settimana non ce ne sono.
     facts: tuple[str, ...] = ()
+    # **I frammenti che l'agente riceve** (todo 106): le chiavi delle sezioni
+    # il cui testo gli finisce nel prompt, nell'ordine in cui le vuole
+    # leggere. Pieno solo per chi legge i frammenti degli altri (il Summary),
+    # vuoto per chi guarda i numeri — sono i due modi di avere un soggetto, e
+    # l'asserzione in fondo al modulo tiene i due campi esclusivi.
+    #
+    # Prima il prompt dava la cartella e l'agente apriva i file con Read: un
+    # passo di modello per ogni lettura, cioe' il contesto intero di nuovo
+    # ogni volta.
+    #
+    # **Scritte e non ricavate**, come `facts`: "tutte le sezioni tranne me"
+    # darebbe al Summary del giorno anche `training.md`, che il suo agente
+    # ha l'ordine di non leggere (il Report e' il corpo, la seduta ha la sua
+    # pagina). Non dargliela e' il modo sicuro di farglielo rispettare;
+    # quello della settimana invece la legge, e la differenza si vede qui.
+    fragments: tuple[str, ...] = ()
 
 
 # Nell'ordine in cui si leggono nella pagina.
@@ -81,7 +97,10 @@ class Section:
 # e quello che si perde e' scritto nel todo 66 — la seduta suggerita non
 # c'e' piu', e le regole di deroga del piano non le applica piu' nessuno.
 SECTIONS: tuple[Section, ...] = (
-    Section("summary", "Summary", "07_summary", True),
+    Section(
+        "summary", "Summary", "07_summary", True,
+        fragments=("health", "load", "recovery", "fitness"),
+    ),
     Section(
         "training", "Training", "05_training", False, writes_verdict=True, reads_plan=True,
         facts=(
@@ -155,7 +174,10 @@ LOCAL_UNTIL = date(2026, 12, 14)
 # Adesso quella forma la dice il piano scritto e nessun agente la rivede: le
 # sei sezioni raccontano, nessuna prescrive.
 WEEK_SECTIONS: tuple[Section, ...] = (
-    Section("summary", "Summary", "w7_summary", True),
+    Section(
+        "summary", "Summary", "w7_summary", True,
+        fragments=("training", "recovery", "health", "load", "fitness"),
+    ),
     Section(
         "training", "Training", "w5_training", False, writes_verdict=True,
         facts=("week", "training", "activities", "days", "four_weeks"),
@@ -391,6 +413,15 @@ for _report in (DAILY, WEEKLY):
     for _section in _report.sections:
         assert bool(_section.facts) != _section.reads_fragments, (
             f"{_report.name}: {_section.key} senza fatti, o un verdetto con i fatti"
+        )
+        # E chi legge i frammenti ha il suo elenco (todo 106): senza, il
+        # Summary girerebbe con un prompt in cui non c'e' niente da
+        # riassumere, e scriverebbe lo stesso.
+        assert bool(_section.fragments) == _section.reads_fragments, (
+            f"{_report.name}: {_section.key} senza frammenti da leggere"
+        )
+        assert set(_section.fragments) <= {s.key for s in _report.sections} - {_section.key}, (
+            f"{_report.name}: {_section.key} legge un frammento che non esiste"
         )
 
 

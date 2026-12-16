@@ -1,7 +1,7 @@
 ---
 name: w2_load
 description: Writes the Load section of the weekly report — how much training the week carried, how that time was split between easy and hard work, and how both compare with the weeks before. One section only; the orchestrator in src/training/api/refresh.py runs it.
-tools: Read, Write
+tools:
 model: sonnet
 ---
 

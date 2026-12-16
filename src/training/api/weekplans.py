@@ -400,7 +400,12 @@ def _write_week(
     # Il doppio slash non e' un refuso: in una regola di permesso un
     # percorso che comincia con `/` si intende relativo alla cartella del
     # progetto, e per dire "assoluto" se ne mettono due.
-    problem, usage = run_claude(
+    # **Gli strumenti qui restano** (todo 106): i report ci hanno rinunciato —
+    # rispondono il testo e il file lo scrive Python — ma una settimana e' un
+    # documento lungo con front matter e tabella, che nasce in una cartella di
+    # prova e passa i suoi controlli, e per scriverlo l'agente legge il blocco
+    # e la settimana prima. Portarla sulla stessa strada e' un altro lavoro.
+    problem, usage, _said = run_claude(
         AGENT, ["--allowedTools", "Read", f"Edit(/{target.parent.resolve()}/**)"],
         prompt, repo_root,
     )

@@ -1,7 +1,7 @@
 ---
 name: 03_recovery
 description: Writes the Recovery section of the daily report — how ready the body was that morning, judged from readiness, the night's sleep and the body battery. One section only; the orchestrator in src/training/api/refresh.py runs it.
-tools: Read, Write
+tools:
 model: sonnet
 ---
 

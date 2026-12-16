@@ -1,7 +1,7 @@
 ---
 name: 01_health
 description: Writes the Health section of the daily report — whether the body is OK, judged from the resting heart rate, last night's HRV, breathing in sleep and yesterday's stress. One section only; the orchestrator in src/training/api/refresh.py runs it.
-tools: Read, Write
+tools:
 model: sonnet
 ---
 
