@@ -182,7 +182,18 @@ export function DayPage({ view = "snap" }: { view?: View }) {
           setCache(status.cache ?? null);
           if (status.kind !== "daily") return;
           setRefresh(status);
-          if (status.status === "done") setReloads((n) => n + 1);
+          // **Anche il giro fallito ricarica**, non solo quello andato a
+          // buon fine: basta una sezione fallita perche' il lavoro intero
+          // esca 'failed' (`outcome` in `api/refresh.py`), mentre le altre
+          // il testo nuovo ce l'hanno — `_run` le scrive lo stesso. Con il
+          // controllo su 'done' quelle cinque card restavano a mostrare il
+          // testo di prima fino a un ricaricamento a mano, e il tasto di una
+          // card sola lasciava in pagina un Summary gia' riscritto: due
+          // verita' nella stessa cartella, che e' quello che il todo 99
+          // aveva tolto. La guardia su `kind` qui sopra basta, e uno stato
+          // terminale di questo giorno e' sempre una cartella da rileggere.
+          // `WeekPage` lo fa cosi' da sempre.
+          if (status.status !== "running") setReloads((n) => n + 1);
         })
         .catch(() => undefined);
     }, REFRESH_POLL_MS);
