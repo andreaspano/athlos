@@ -16,7 +16,7 @@ from typing import Any
 
 import pandas as pd
 
-from training.interface.daily_data import _band as _history_band
+from training.interface import stats
 from training.renpho.sync import FOLDER
 
 # Le dieci misure della card, nell'ordine in cui si leggono. La card le
@@ -172,9 +172,9 @@ def _band(window: list[dict[str, Any]], key: str, digits: int) -> dict[str, Any]
     delle altre card** — media delle pesate della finestra piu' e meno uno
     scarto tipo, e piu' e meno due.
 
-    Passa da `daily_data._band`, che e' dove quel disegno vive da sempre
-    (`weekly_data` fa lo stesso per le fasce della settimana): una funzione
-    sola che sa la forma, e chi la chiama le porta i valori.
+    Passa da `stats.band`, che e' dove quel disegno vive per tutti (la Day,
+    la Week e questa card): una funzione sola che sa la forma, e chi la
+    chiama le porta i valori e il pavimento.
 
     Le fasce di riferimento della bilancia — dove quel numero *dovrebbe* stare
     per altezza, eta' e sesso — restano nei file e non si disegnano. Erano
@@ -187,7 +187,7 @@ def _band(window: list[dict[str, Any]], key: str, digits: int) -> dict[str, Any]
     `None` sotto `MIN_BAND_WEIGHINS` pesate, e allora la card dice quante ne
     ha: una traccia vuota senza spiegazione si legge come un guasto."""
     values = pd.Series([m.get(key) for m in window], dtype="float64")
-    return _history_band(values, digits=digits, min_values=MIN_BAND_WEIGHINS)
+    return stats.band(values, digits=digits, min_values=MIN_BAND_WEIGHINS)
 
 
 def body_on(data_dir: Path, day: date) -> dict[str, Any] | None:

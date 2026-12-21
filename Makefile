@@ -1,4 +1,13 @@
-.PHONY: rebuild install_services uninstall_services frontend_build install_cron uninstall_cron daily_report weekly_report backfill_zones backfill_reports backfill_weeks update_activity backfill_activity_names backfill_health backfill fitness_status api frontend frontend_types weekly_data daily_data week_plans tokens
+.PHONY: rebuild install_services uninstall_services frontend_build install_cron uninstall_cron daily_report weekly_report backfill_zones backfill_reports backfill_weeks update_activity backfill_activity_names backfill_health backfill fitness_status api frontend frontend_types weekly_data daily_data week_plans tokens test
+
+# I test: solo funzioni pure — fasce, gradini, ritmo di un giro, aderenza, le
+# due righe di servizio di un frammento, la carta di controllo della Week.
+# Niente Garmin, niente server, niente cartelle temporanee: si lanciano sempre,
+# anche con l'orologio sbagliato e senza rete, e durano meno di un secondo.
+# Che cosa coprono, e perche' non sono la cartella che il todo 103 ha tolto,
+# sta in tests/README.md.
+test:
+	uv run pytest -q
 
 # Rifa' la cache delle attivita' da tutti i FIT: mezz'ora, perche' rilegge
 # ogni file. Serve solo quando `LOGIC_VERSION` cambia, e la pagina lo dice da

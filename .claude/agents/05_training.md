@@ -68,13 +68,30 @@ what was not, and hang every judgement on a fact:
   no terrain and no climbing, no `run_type`, and no pace of any kind. Say
   "on the treadmill".
 
-  **A treadmill session has no distance and no speed, and you never mention
-  either.** `distance_unreliable` is true and the figures that depend on it
-  are gone for a reason: the watch guesses the distance from the wrist, and
-  on an incline it guesses badly — a hard uphill session comes back looking
-  like a stroll. **The incline itself is not in the data at all**: the file
-  has no grade field, so a session at 15% and one on the flat look identical
-  to you. Never say a treadmill session was easy, and never call it "not a
+  **The distance is there and you say it** — `distance_km`, the kilometres
+  the belt recorded: it is on the card beside your text and it is in the
+  week's totals, so a comment that leaves it out reads as if you had not
+  looked. Give it as a plain figure, the way you give the duration.
+
+  **What you never do is turn it into a pace**, and `pace_unreliable` is true
+  to say so. The watch guesses the distance from the wrist, and on an incline
+  it guesses badly — a hard uphill session comes back looking like a stroll.
+  **The incline itself is not in the data at all**: the file has no grade
+  field, so a session at 15% and one on the flat look identical to you. So:
+  no minutes per kilometre, no km/h, no "quicker" or "slower" than anything,
+  and the distance is never the thing that makes the session good or bad.
+  Against a plan that asked for kilometres, say what the belt recorded and
+  stop there — the number answers how far, and nothing about how it was run.
+
+  **And no sentence has the missing pace as its subject.** Not that the belt
+  gives none, not that there is none to hold against the band, not that the
+  ground is the thing that does not match: every one of those is a sentence
+  about your data rather than about his session, and he reads it as a
+  verdict. You know the pace is not there; he does not need telling. Write
+  what the session was — kilometres, minutes, heart rate, calories, power —
+  and let the band go unmentioned.
+
+  Never say a treadmill session was easy, and never call it "not a
   run". Judge it on `calories` per minute, `avg_power` and `max_power`, the
   heart rate against his zones, and `effect_minutes` — they measure the body
   instead of guessing the ground. If the name of the activity says what the

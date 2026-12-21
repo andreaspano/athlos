@@ -117,7 +117,7 @@ from training.interface.run_chart import (
 )
 from training.interface.laps import session_laps
 from training.interface.run_type import save_run_type_override
-from training.interface.sports import REST_ICON_FILE, SPORT_ICON_FILES, has_distance, sport_label
+from training.interface.sports import REST_ICON_FILE, SPORT_ICON_FILES, has_pace, sport_label
 from training.interface.terrain import save_terrain_override
 
 # I giorni prima di `end` quando `start` non c'e': quattro settimane, `end`
@@ -176,18 +176,19 @@ def _records_dicts(frame: pd.DataFrame, columns: list[str]) -> list[dict[str, An
     return [{col: _clean(row[col]) for col in columns} for _, row in frame.iterrows()]
 
 
-# Quello che la pagina non deve vedere degli sport senza distanza (todo 45):
-# la distanza che il polso ha stimato e tutto quello che ne discende. Il
-# database le tiene, cosi' se un giorno arriva un sensore calibrato il dato
-# vecchio e' ancora li'; la pagina al loro posto mostra le calorie.
-_DISTANCE_FIELDS = ("total_distance_km", "avg_speed_kmh", "equiv_speed_kmh")
+# Quello che la pagina non deve vedere degli sport senza passo (il tapis
+# roulant, todo 45): non la distanza, che adesso la card mostra (todo 107), ma
+# il ritmo che ne discende. La velocita' media sono gli stessi chilometri
+# stimati divisi per il tempo, e l'equivalente aggiusta per una pendenza che
+# nel file non c'e'. Al posto della media, la card mostra le calorie.
+_SPEED_FIELDS = ("avg_speed_kmh", "equiv_speed_kmh")
 
 
 def _activity_fields(row: pd.Series) -> dict[str, Any]:
     fields = {name: _clean(row[name]) for name in Activity.model_fields if name != "start_time"}
     fields["start_time"] = row["start_time"].to_pydatetime()
-    if not has_distance(row["sport"]):
-        fields.update(dict.fromkeys(_DISTANCE_FIELDS))
+    if not has_pace(row["sport"]):
+        fields.update(dict.fromkeys(_SPEED_FIELDS))
     return fields
 
 
@@ -304,12 +305,12 @@ def get_activity_chart(activity_id: int, ctx: Context) -> ChartData:
         return ChartData(bins=[], zone_bands=[], pauses=[], hr_zone_bounds=bounds, threshold_hr=threshold)
     bands = zone_bands(records, bounds) if bounds else pd.DataFrame()
     binned = bins(records)
-    # Gli sport senza distanza (il tapis roulant, todo 45) non hanno una
+    # Gli sport senza passo (il tapis roulant, todo 45) non hanno una
     # velocita' da dare: quella nei record e' la stima del polso, che il
     # grafico di riferimento non disegna (`run_chart.py`, `has_speed`) e che
     # le schede e i giri non mostrano. Qui usciva comunque: 107 punti fino a
     # 9.55 km/h su una camminata al tapis roulant, e 23 attivita' cosi'.
-    if not has_distance(row["sport"]):
+    if not has_pace(row["sport"]):
         binned = binned.assign(speed=None, equiv=None)
     return ChartData(
         bins=[ChartBin(**r) for r in _records_dicts(binned, list(ChartBin.model_fields))],

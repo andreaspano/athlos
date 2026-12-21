@@ -14,12 +14,18 @@ SPORT_ICON_FILES = {
     "rock_climbing": "climbing.png",
 }
 
-# Gli sport senza un concetto di distanza (todo 45). Sul tapis roulant la
-# distanza la stima il polso dal movimento del braccio, e in salita sbaglia
-# di molto: una seduta a 15% di pendenza torna con tre chilometri e una media
-# da passeggiata. Il dato resta nel database, ma non si mostra e non si somma;
-# di quelle sedute si guardano tempo, battito, potenza e calorie.
-DISTANCELESS_SPORTS = {"treadmill"}
+# Gli sport senza un passo. Sul tapis roulant la distanza la stima il polso
+# dal movimento del braccio, e in salita sbaglia di molto: una seduta a 15% di
+# pendenza torna con tre chilometri e una media da passeggiata.
+#
+# **I chilometri si mostrano e si sommano lo stesso** (todo 107): sono il
+# numero che Andrea cerca sulla card e nei totali, e una stima e' meglio del
+# trattino che c'era prima. Quello che non si ricava da quella stima e' un
+# **ritmo**: velocita' media, passo dei giri, velocita' equivalente, le due
+# meta' della seduta e il giudizio del coach restano fuori — era li' che la
+# stima faceva danno (todo 45: una seduta a ripetute al 15% liquidata come
+# "walking with some jogging in it", letta a 3.7 km/h).
+PACELESS_SPORTS = {"treadmill"}
 
 # L'icona dei giorni di riposo: la striscia della settimana la mette nei
 # giorni senza attivita', e la scheda Training nei "Rest day". Grigia, per
@@ -39,6 +45,9 @@ def sport_label(value: str | None) -> str:
     return value.replace("_", " ").capitalize()
 
 
-def has_distance(sport: str | None) -> bool:
-    """Se di questo sport la distanza si puo' mostrare e sommare."""
-    return sport not in DISTANCELESS_SPORTS
+def has_pace(sport: str | None) -> bool:
+    """Se di questo sport la velocita' (e il passo) si puo' leggere.
+
+    I chilometri si mostrano per tutti; qui si decide solo se da quei
+    chilometri si ricava un ritmo. Vedi `PACELESS_SPORTS`."""
+    return sport not in PACELESS_SPORTS

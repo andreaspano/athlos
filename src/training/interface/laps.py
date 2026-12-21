@@ -26,7 +26,7 @@ from typing import Any
 
 import pandas as pd
 
-from training.interface.sports import has_distance
+from training.interface.sports import has_pace
 
 # Un ultimo giro di pochi secondi, chiuso dalla fine della seduta, e' il
 # tempo fra l'ultimo chilometro e il dito sul tasto: non e' un pezzo della
@@ -131,13 +131,15 @@ def session_laps(laps: pd.DataFrame, sport: str | None) -> dict[str, Any]:
     Una seduta non strutturata rende la lista **vuota**: i suoi giri sono
     l'auto-lap al chilometro, e la card non ne fa una tabella.
 
-    Degli sport senza distanza (il tapis roulant, todo 45) restano tempo e
-    battiti: distanza e ritmo verrebbero dalla stima del polso, che in salita
-    sbaglia di molto."""
+    Degli sport senza passo (il tapis roulant, todo 45) resta la colonna dei
+    chilometri — stimati dal polso, ma e' la stima che la card mostra anche
+    nel totale (todo 107) — e sparisce quella del ritmo: dividere quei
+    chilometri per il tempo da' un passo che in salita e' sbagliato di
+    molto."""
     structured = is_structured(laps)
     if not structured:
         return {"structured": False, "laps": []}
-    measured = has_distance(sport)
+    paced = has_pace(sport)
     body = _without_tail(laps)
     # Dove stanno i giri di lavoro: il nome di tutti gli altri dipende da
     # qui, e si sa solo guardando la seduta intera.
@@ -154,7 +156,7 @@ def session_laps(laps: pd.DataFrame, sport: str | None) -> dict[str, Any]:
         if intensity == WORK:
             reps += 1
         label = _label(index, intensity, reps, first_work, last_work)
-        distance_m = _value(getattr(lap, "distance_m", None), 0) if measured else None
+        distance_m = _value(getattr(lap, "distance_m", None), 0)
         time_s = _value(getattr(lap, "time_s", None), 0)
         rows.append(
             {
@@ -167,7 +169,7 @@ def session_laps(laps: pd.DataFrame, sport: str | None) -> dict[str, Any]:
                 "time_s": time_s,
                 "distance_m": distance_m,
                 "pace_s_per_km": (
-                    _value(_pace_s_per_km(time_s, distance_m), 0) if measured else None
+                    _value(_pace_s_per_km(time_s, distance_m), 0) if paced else None
                 ),
                 "avg_hr": (None if (hr := _value(getattr(lap, "avg_hr", None))) is None else int(hr)),
                 "max_hr": (None if (hr := _value(getattr(lap, "max_hr", None))) is None else int(hr)),

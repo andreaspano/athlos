@@ -124,13 +124,15 @@ che dal todo 93 e' il comando `make rebuild` e non parte piu' da se'.
 ### Il tapis roulant e' uno sport, non una corsa
 
 Dal todo 45 una seduta sul nastro ha `sport = treadmill`: si misurano tempo,
-battito, potenza e calorie, e **non ha un concetto di distanza**. La distanza
-che l'orologio registra la stima dal polso e in salita sbaglia di molto (una
+battito, potenza e calorie, e **non ha un concetto di passo**. La distanza che
+l'orologio registra la stima dal polso e in salita sbaglia di molto (una
 seduta a 15% di pendenza torna con tre chilometri e una media da
-passeggiata), quindi resta in `activities.db` ma non la mostra ne' la somma
-nessuno: l'API la manda a `null` insieme alla velocita' media, i fatti del
-giorno la marcano `distance_unreliable`, e il prompt dell'agente Training ha
-l'ordine di non nominare ne' distanza ne' passo. Niente terreno e niente tipo
+passeggiata). I chilometri si mostrano e si sommano lo stesso (todo 107):
+card, striscia della settimana, totali per sport, colonna dei giri. Quello che
+non si ricava da quella stima e' un **ritmo** — l'API manda a `null` la
+velocita' media e l'equivalente, i fatti del giorno marcano `pace_unreliable`,
+e il prompt dell'agente Training gli dice di riportare i chilometri ma di non
+farne mai un passo ne' un giudizio. Niente terreno e niente tipo
 di corsa, per lo stesso motivo. Lo sport si riconosce dal `sub_sport` del FIT
 (lo scrive il profilo dell'orologio) prima che dal tipo di Garmin Connect:
 delle 23 sedute dello storico una sola ha un tipo su Connect.
@@ -202,7 +204,7 @@ giorno prima, una data in breve si legge come "oggi".
 **La fascia e' quella di sempre**: dove quella misura sta di solito, cioe' la
 media delle pesate delle dodici settimane piu' e meno uno scarto tipo, e piu'
 e meno due — la stessa di Health, Recovery, Load e Fitness, calcolata dallo
-stesso `_band`. Si legge quindi come le altre, e la barra prende l'ambra della
+stesso `stats.band`. Si legge quindi come le altre, e la barra prende l'ambra della
 card.
 
 Due differenze, e vengono dalla cadenza di una bilancia:
@@ -428,12 +430,12 @@ misure giorno per giorno nei cinque pannelli delle card, in una finestra che
 si sceglie col cursore fra 5 e 365 giorni (28 di partenza, la stessa di
 `BASELINE_LONG`). Un grafico **per misura** e non per pannello — dentro un
 pannello le unita' non sono le stesse, e su un asse solo la linea bassa
-verrebbe piatta — con la fascia di `_band` come sfondo, che si muove insieme
+verrebbe piatta — con la fascia di `stats.band` come sfondo, che si muove insieme
 alla finestra. Sotto `MIN_BAND_DAYS` giorni misurati la fascia non c'e', e
 la pagina lo dice; i giorni senza misura spezzano la linea invece di farle
 attraversare il buco.
 
-**Anche le tre intensita' del carico hanno la fascia di `_band`**, la stessa
+**Anche le tre intensita' del carico hanno la fascia di `stats.band`**, la stessa
 che mostra la card Load: dove quel carico sta di solito, non il bersaglio di
 Garmin. La domanda e' la stessa in tutta la pagina — questa misura e' nella
 sua norma? — e il bersaglio rispondeva a un'altra, dove Garmin vorrebbe che
@@ -1043,8 +1045,8 @@ o senza fascia non vota: una card dove non vota nessuno **non ha faccia** —
 l'assenza di misure non e' un verdetto.
 
 **Il carico e' l'eccezione**: non ha un lato buono, tanto e' troppo e poco e'
-poco, quindi la regola e' centrata sulle sue fasce — dentro 0, fuori -1, ben
-fuori -2. Da cui il fatto che il Load **non prende mai `perfect` ne'
+poco, quindi la regola e' centrata sulle sue fasce — dentro +1, fuori 0, ben
+fuori -1. Da cui il fatto che il Load **non prende mai `perfect` ne'
 `terrible`**: il massimo che quella misura sa dire e' «sei dove stai di
 solito».
 

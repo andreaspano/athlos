@@ -34,8 +34,10 @@ from training.interface.health_db import load_health_db
 from training.interface.report_text import section_icon
 from training.interface.grade import EQUIV_SPEED_SPORTS
 from training.interface.run_chart import EFFECTS, durations_s, effects, has_effects, zone_settings
-from training.interface.sports import has_distance
-from training.interface.weekly_data import BAND_WEEKS, WEEKDAYS, _load, _mean, _value, _week_stats
+from training.interface.sports import has_pace
+from training.interface import stats
+from training.interface.stats import MIN_BAND_DAYS
+from training.interface.weekly_data import BAND_WEEKS, WEEKDAYS, _load, _week_stats
 
 # Le misure della mattina, con la riga di `health_daily` da cui si leggono:
 # 0 e' il giorno D, -1 il giorno prima. Il sonno con la data di D e' la notte
@@ -60,7 +62,7 @@ MORNING_METRICS: dict[str, tuple[str, int]] = {
 }
 
 # Le misure che vivono dentro un intervallo chiuso: punteggi e percentuali
-# che Garmin da' da 0 a 100. La fascia di `_band` si ferma li' invece di
+# che Garmin da' da 0 a 100. La fascia di `stats.band` si ferma li' invece di
 # promettere un valore che la misura non puo' avere (todo 46).
 MORNING_LIMITS: dict[str, tuple[float, float]] = {
     name: (0, 100)
@@ -92,9 +94,6 @@ RECENT_DAYS = 14
 # sopra un andamento.
 COMPARE_WINDOW_DAYS = 90
 MIN_COMPARABLE = 3
-# I giorni misurati che servono perche' uno scarto tipo voglia dire qualcosa:
-# sotto, la fascia del battito a riposo non si da'.
-MIN_BAND_DAYS = 14
 BASELINE_SHORT = 7
 BASELINE_LONG = 28
 
@@ -104,79 +103,6 @@ def _health_row(health: pd.DataFrame, day: date) -> pd.Series:
     return health.reindex([pd.Timestamp(day)]).iloc[0]
 
 
-def _window(health: pd.DataFrame, column: str, end: date, days: int) -> pd.Series:
-    """I `days` giorni che finiscono il giorno prima di `end` (escluso)."""
-    index = pd.date_range(end - timedelta(days=days), end - timedelta(days=1), freq="D")
-    return health.reindex(index)[column]
-
-
-def _band_edges(
-    centre: float | None,
-    spread: float | None,
-    limits: tuple[float, float] | None = None,
-    digits: int = 1,
-) -> dict[str, Any] | None:
-    """La forma di una fascia: `centre` piu' e meno `spread` (`low`, `high`) e
-    piu' e meno due (`outer_low`, `outer_high`), fermata a `limits` e
-    arrotondata.
-
-    Qui sta il **disegno** della fascia, non da dove viene la sua larghezza. La
-    Day passa lo scarto tipo dei giorni della finestra (`_band`), il Trend della
-    Week l'errore standard della media dei giorni della settimana
-    (`_week_trend_points`): una funzione sola che sa la forma, due che sanno la
-    larghezza.
-
-    `None` se il centro o la larghezza non ci sono."""
-    if centre is None or spread is None or pd.isna(centre) or pd.isna(spread):
-        return None
-    floor, ceiling = limits or (-math.inf, math.inf)
-
-    def edge(value: float) -> Any:
-        return _value(min(max(value, floor), ceiling), digits)
-
-    return {
-        "low": edge(centre - spread),
-        "high": edge(centre + spread),
-        "outer_low": edge(centre - 2 * spread),
-        "outer_high": edge(centre + 2 * spread),
-    }
-
-
-def _band(
-    window: pd.Series,
-    limits: tuple[float, float] | None = None,
-    digits: int = 1,
-    min_values: int = MIN_BAND_DAYS,
-) -> dict[str, Any] | None:
-    """Dove sta di solito una misura: la media della finestra piu' e meno uno
-    scarto tipo (`low`, `high`) e piu' e meno due (`outer_low`,
-    `outer_high`). Dentro la prima sta la normalita', fuori dalla seconda c'e'
-    poco da discutere. La finestra e' quella di `avg_28d`, cosi' la media e la
-    fascia raccontano lo stesso periodo.
-
-    Con `limits` la fascia si ferma dove si ferma la misura: il body battery
-    al risveglio ha una media alta e uno scarto largo, e due scarti sopra
-    portavano la fascia a 118 su una batteria che arriva a 100 (todo 46). La
-    barra ci costruiva sopra una scala piu' lunga del possibile.
-
-    `digits` sono quelli della misura, non della media: il punteggio di
-    resistenza e' un intero a quattro cifre, e una fascia "4841.8 - 5010.7"
-    prometteva una precisione che il dato non ha (todo 48).
-
-    Garmin una fascia la manda solo per l'HRV (`_hrv_baseline`); queste si
-    calcolano dallo storico. Non sono soglie d'allarme - quello del battito
-    a riposo scatta a `RHR_RISE_BPM` sopra la media per `RHR_RISE_DAYS`
-    giorni di fila - ma dicono dove la misura sta di solito. `None` sotto
-    `min_values` valori, dove lo scarto tipo sarebbe rumore: di suo sono i
-    giorni di `MIN_BAND_DAYS`, ma la stessa funzione serve le fasce della
-    settimana (todo 52), dove i valori sono dodici medie settimanali e ne
-    bastano meno."""
-    values = window.dropna()
-    if len(values) < min_values:
-        return None
-    return _band_edges(values.mean(), values.std(), limits, digits)
-
-
 def _morning(health: pd.DataFrame, day: date, data_dir: Path = DATA_DIR) -> dict[str, Any]:
     """Ogni misura: il valore, le medie a 7 e 28 giorni (con quanti giorni) e
     la differenza dalla media a 28. Le medie sono calcolate rispetto al giorno
@@ -184,12 +110,12 @@ def _morning(health: pd.DataFrame, day: date, data_dir: Path = DATA_DIR) -> dict
     result = {}
     for name, (column, offset) in MORNING_METRICS.items():
         source = day + timedelta(days=offset)
-        value = _value(_health_row(health, source)[column], 1)
-        short = _mean(_window(health, column, source, BASELINE_SHORT), 1)
-        long_window = _window(health, column, source, BASELINE_LONG)
-        long = _mean(long_window, 1)
+        value = stats.value(_health_row(health, source)[column], 1)
+        short = stats.mean(stats.window(health, column, source, BASELINE_SHORT), 1)
+        long_window = stats.window(health, column, source, BASELINE_LONG)
+        long = stats.mean(long_window, 1)
         delta = (
-            _value(value - long["mean"], 1)
+            stats.value(value - long["mean"], 1)
             if value is not None and long["mean"] is not None
             else None
         )
@@ -199,9 +125,9 @@ def _morning(health: pd.DataFrame, day: date, data_dir: Path = DATA_DIR) -> dict
             "avg_7d": short,
             "avg_28d": long,
             "delta_vs_28d": delta,
-            "band": _band(long_window, MORNING_LIMITS.get(name)),
+            "band": stats.band(long_window, MORNING_LIMITS.get(name)),
         }
-    result["hrv_status"] = _value(_health_row(health, day)["hrv_status"])
+    result["hrv_status"] = stats.value(_health_row(health, day)["hrv_status"])
     result["hrv_baseline"] = _hrv_baseline(day, data_dir)
     return result
 
@@ -221,7 +147,7 @@ def _sleep_last_7(health: pd.DataFrame, day: date) -> dict[str, Any]:
     nights = health.reindex(pd.date_range(day - timedelta(days=6), day, freq="D"))["sleep_hours"]
     # Due decimali e non uno: una notte da 6,98 h e' corta, e a un decimale si
     # leggerebbe "7.0" fra le notti sotto le 7 ore.
-    hours = {d.date().isoformat(): _value(v, 2) for d, v in nights.items()}
+    hours = {d.date().isoformat(): stats.value(v, 2) for d, v in nights.items()}
     known = nights.dropna()
     return {
         "hours": hours,
@@ -239,7 +165,7 @@ def _alerts(health: pd.DataFrame, day: date, morning: dict[str, Any], sleep: dic
     for back in range(RHR_RISE_DAYS):
         source = day - timedelta(days=back)
         value = _health_row(health, source)["resting_hr"]
-        baseline = _mean(_window(health, "resting_hr", source, BASELINE_LONG), 1)["mean"]
+        baseline = stats.mean(stats.window(health, "resting_hr", source, BASELINE_LONG), 1)["mean"]
         rhr_days.append((source, value, baseline))
     if all(pd.notna(v) and b is not None and v >= b + RHR_RISE_BPM for _, v, b in rhr_days):
         alerts.append(
@@ -248,7 +174,7 @@ def _alerts(health: pd.DataFrame, day: date, morning: dict[str, Any], sleep: dic
                 "detail": f"resting HR {RHR_RISE_BPM}+ bpm above its 28-day average "
                 f"for {RHR_RISE_DAYS} days in a row",
                 "days": [
-                    {"date": d.isoformat(), "value": _value(v, 0), "avg_28d": b} for d, v, b in rhr_days
+                    {"date": d.isoformat(), "value": stats.value(v, 0), "avg_28d": b} for d, v, b in rhr_days
                 ],
             }
         )
@@ -295,7 +221,7 @@ LOAD_ZONES = ("load_aerobic_low", "load_aerobic_high", "load_anaerobic")
 
 def _load_bands(health: pd.DataFrame, as_of: str) -> dict[str, Any]:
     """Dove e' stata ognuna delle tre intensita' nei 28 giorni prima di
-    `as_of`, il giorno del carico di `_load`: la fascia di `_band`, la stessa
+    `as_of`, il giorno del carico di `_load`: la fascia di `stats.band`, la stessa
     che hanno le misure di Health, Recovery e Fitness.
 
     **Non e' il bersaglio di Garmin.** Quello diceva dove Garmin vorrebbe che
@@ -311,7 +237,7 @@ def _load_bands(health: pd.DataFrame, as_of: str) -> dict[str, Any]:
     la zona senza abbastanza giorni misurati."""
     source = date.fromisoformat(as_of)
     return {
-        column: _band(_window(health, column, source, BASELINE_LONG), (0, math.inf), 0)
+        column: stats.band(stats.window(health, column, source, BASELINE_LONG), (0, math.inf), 0)
         for column in LOAD_ZONES
     }
 
@@ -328,7 +254,7 @@ def _vo2max_change(health: pd.DataFrame, day: date) -> dict[str, Any] | None:
     now, then = float(values.iloc[-1]), float(before.iloc[-1])
     if abs(now - then) < VO2MAX_CHANGE:
         return None
-    return {"now": _value(now, 1), "days_ago_28": _value(then, 1), "change": _value(now - then, 1)}
+    return {"now": stats.value(now, 1), "days_ago_28": stats.value(then, 1), "change": stats.value(now - then, 1)}
 
 
 def _effect_minutes(activity: pd.Series, records: pd.DataFrame) -> dict[str, float] | None:
@@ -340,7 +266,7 @@ def _effect_minutes(activity: pd.Series, records: pd.DataFrame) -> dict[str, flo
     if records.empty or records["heart_rate"].isna().all():
         return None
     seconds = effects(records, bounds, threshold)
-    return {name: _value(seconds[name] / 60, 1) for name in EFFECTS}
+    return {name: stats.value(seconds[name] / 60, 1) for name in EFFECTS}
 
 
 def _minutes_above_z3(activity: pd.Series, records: pd.DataFrame) -> float | None:
@@ -355,7 +281,7 @@ def _minutes_above_z3(activity: pd.Series, records: pd.DataFrame) -> float | Non
     if records.empty or records["heart_rate"].isna().all():
         return None
     above = records["heart_rate"].astype(float) > bounds[2]
-    return _value(float(durations_s(records)[above].sum()) / 60, 1)
+    return stats.value(float(durations_s(records)[above].sum()) / 60, 1)
 
 
 # Quanti decimali per ogni numero di `activity_numbers`: le velocita' e le
@@ -381,24 +307,24 @@ def _execution(records: pd.DataFrame, sport: str | None) -> dict[str, Any] | Non
     nei report per attivita'; qui si arrotondano. `None` se dai record non si
     ricava niente (palestra, file senza campioni).
 
-    Degli sport senza distanza resta la sola cadenza: tutto il resto e'
-    costruito sui chilometri che il polso ha indovinato."""
+    Degli sport senza passo resta la sola cadenza: le due meta' le taglia la
+    distanza e le misura in velocita', e la salita e' una pendenza che il
+    nastro non registra."""
     if records.empty:
         return None
     numbers = activity_numbers(records)
-    if not has_distance(sport):
+    if not has_pace(sport):
         numbers = {name: numbers[name] for name in NUMBERS_WITHOUT_DISTANCE}
     if all(value is None for value in numbers.values()):
         return None
-    return {name: _value(value, _EXECUTION_DIGITS[name]) for name, value in numbers.items()}
+    return {name: stats.value(value, _EXECUTION_DIGITS[name]) for name, value in numbers.items()}
 
 
 def _short(activity: pd.Series) -> str:
     """Un'attivita' in una riga, per l'elenco dei giorni passati: "running 8.1
-    km", o i minuti dove la distanza non c'e' (il tapis roulant) o non l'ha
-    registrata nessuno."""
-    km = _value(activity["total_distance_km"], 1) if has_distance(activity["sport"]) else None
-    size = f"{km} km" if km else f"{_value(activity['total_time_min'], 0)} min"
+    km", o i minuti dove la distanza non l'ha registrata nessuno."""
+    km = stats.value(activity["total_distance_km"], 1)
+    size = f"{km} km" if km else f"{stats.value(activity['total_time_min'], 0)} min"
     return f"{activity['sport']} {size}"
 
 
@@ -417,7 +343,7 @@ def _compared_with(activities: pd.DataFrame, activity: pd.Series) -> dict[str, A
     paragone."""
     day = activity["start_time"].date()
     days = activities["start_time"].dt.date
-    run_type = _value(activity["run_type"])
+    run_type = stats.value(activity["run_type"])
     similar = activities[
         (activities["sport"] == activity["sport"])
         & (days >= day - timedelta(days=COMPARE_WINDOW_DAYS))
@@ -427,17 +353,17 @@ def _compared_with(activities: pd.DataFrame, activity: pd.Series) -> dict[str, A
         similar = similar[similar["run_type"] == run_type]
     median = None
     if len(similar) >= MIN_COMPARABLE:
-        measured = has_distance(activity["sport"])
+        paced = has_pace(activity["sport"])
         median = {
-            "distance_km": _value(similar["total_distance_km"].median(), 2) if measured else None,
-            "duration_min": _value(similar["total_time_min"].median(), 0),
-            "avg_hr": _value(similar["avg_heart_rate"].median(), 0),
+            "distance_km": stats.value(similar["total_distance_km"].median(), 2),
+            "duration_min": stats.value(similar["total_time_min"].median(), 0),
+            "avg_hr": stats.value(similar["avg_heart_rate"].median(), 0),
             "grade_adjusted_speed_kmh": (
-                _value(similar["equiv_speed_kmh"].median(), 1) if measured else None
+                stats.value(similar["equiv_speed_kmh"].median(), 1) if paced else None
             ),
         }
     return {
-        "sport": _value(activity["sport"]),
+        "sport": stats.value(activity["sport"]),
         "run_type": run_type,
         "window_days": COMPARE_WINDOW_DAYS,
         "count": int(len(similar)),
@@ -454,7 +380,7 @@ def _power(records: pd.DataFrame) -> dict[str, Any]:
     power = records["power"].dropna()
     if power.empty:
         return {"avg_power": None, "max_power": None}
-    return {"avg_power": _value(power.mean(), 0), "max_power": _value(power.max(), 0)}
+    return {"avg_power": stats.value(power.mean(), 0), "max_power": stats.value(power.max(), 0)}
 
 
 def _session(activity: pd.Series, data_dir: Path, activities: pd.DataFrame) -> dict[str, Any]:
@@ -467,35 +393,37 @@ def _session(activity: pd.Series, data_dir: Path, activities: pd.DataFrame) -> d
         "weekday": WEEKDAYS[start.weekday()],
         "start_time": start.strftime("%H:%M"),
         "sport": activity["sport"],
-        "sub_sport": _value(activity["sub_sport"]),
+        "sub_sport": stats.value(activity["sub_sport"]),
         "name": activity["activity_name"],
         # La distanza c'e' sempre, ma sul tapis roulant e' una stima del
-        # polso che in salita sbaglia di molto: `distance_unreliable` dice di
-        # non costruirci sopra nessun giudizio (todo 45).
-        "distance_km": _value(activity["total_distance_km"], 2),
-        "distance_unreliable": not has_distance(activity["sport"]),
-        "duration_min": _value(activity["total_time_min"], 0),
-        "ascent_m": _value(activity["total_ascent_m"], 0),
-        "avg_hr": _value(activity["avg_heart_rate"], 0),
-        "max_hr": _value(activity["max_heart_rate"], 0),
+        # polso che in salita sbaglia di molto: `pace_unreliable` dice
+        # all'agente di riportarla pure — la card la mostra, e i totali la
+        # sommano (todo 107) — ma di non ricavarne un passo e di non
+        # giudicare la seduta da li' (todo 45).
+        "distance_km": stats.value(activity["total_distance_km"], 2),
+        "pace_unreliable": not has_pace(activity["sport"]),
+        "duration_min": stats.value(activity["total_time_min"], 0),
+        "ascent_m": stats.value(activity["total_ascent_m"], 0),
+        "avg_hr": stats.value(activity["avg_heart_rate"], 0),
+        "max_hr": stats.value(activity["max_heart_rate"], 0),
         # Calorie e potenza: su un tapis roulant sono i segnali onesti, dove
         # distanza e velocita' le stima il polso e in salita sbagliano di
         # molto. Garmin le calorie le da' per tutte le sedute.
-        "calories": _value(activity["total_calories"], 0),
+        "calories": stats.value(activity["total_calories"], 0),
         **_power(records),
-        "aerobic_te": _value(activity["aerobic_te"], 1),
-        "anaerobic_te": _value(activity["anaerobic_te"], 1),
+        "aerobic_te": stats.value(activity["aerobic_te"], 1),
+        "anaerobic_te": stats.value(activity["anaerobic_te"], 1),
         "grade_adjusted_speed_kmh": (
-            _value(activity["equiv_speed_kmh"], 1) if has_distance(activity["sport"]) else None
+            stats.value(activity["equiv_speed_kmh"], 1) if has_pace(activity["sport"]) else None
         ),
         # Che seduta voleva essere: il tipo (scelto da Andrea o stimato), il
         # terreno e l'allenamento pianificato che l'orologio ha seguito.
-        "run_type": _value(activity["run_type"]),
-        "run_type_source": _value(activity["run_type_source"]),
-        "terrain": _value(activity["terrain"]),
-        "workout_name": _value(activity["workout_name"]),
-        "workout_active_steps": _value(activity["workout_active_steps"], 0),
-        "workout_active_max_s": _value(activity["workout_active_max_s"], 0),
+        "run_type": stats.value(activity["run_type"]),
+        "run_type_source": stats.value(activity["run_type_source"]),
+        "terrain": stats.value(activity["terrain"]),
+        "workout_name": stats.value(activity["workout_name"]),
+        "workout_active_steps": stats.value(activity["workout_active_steps"], 0),
+        "workout_active_max_s": stats.value(activity["workout_active_max_s"], 0),
         "effect_minutes": _effect_minutes(activity, records),
         "minutes_above_z3": _minutes_above_z3(activity, records),
         "execution": _execution(records, activity["sport"]),
@@ -521,7 +449,7 @@ def _latest_with_change(health: pd.DataFrame, day: date, column: str, digits: in
     prima (None se allora non c'era) e la fascia in cui si e' mosso nelle
     ultime quattro settimane. None se non c'e' nessun valore.
 
-    La fascia e' quella di `_band`, la stessa delle misure della mattina:
+    La fascia e' quella di `stats.band`, la stessa delle misure della mattina:
     stessa finestra, stesso minimo di giorni misurati. **Si legge pero' al
     contrario** (todo 48): qui sopra la fascia vuol dire che la misura sta
     ancora salendo, non che c'e' qualcosa da guardare. E siccome e' una media
@@ -535,12 +463,12 @@ def _latest_with_change(health: pd.DataFrame, day: date, column: str, digits: in
     before = health.loc[: pd.Timestamp(day - timedelta(days=BASELINE_LONG)), column].dropna()
     then = float(before.iloc[-1]) if not before.empty else None
     return {
-        "now": _value(now, digits),
+        "now": stats.value(now, digits),
         "as_of": values.index[-1].date().isoformat(),
-        "days_ago_28": _value(then, digits),
-        "change": _value(now - then, digits) if then is not None else None,
-        "band": _band(
-            _window(health, column, day, BASELINE_LONG), FITNESS_LIMITS.get(column), digits
+        "days_ago_28": stats.value(then, digits),
+        "change": stats.value(now - then, digits) if then is not None else None,
+        "band": stats.band(
+            stats.window(health, column, day, BASELINE_LONG), FITNESS_LIMITS.get(column), digits
         ),
     }
 
@@ -565,12 +493,12 @@ def _acclimation(day: date, data_dir: Path = DATA_DIR) -> dict[str, Any]:
     percent = block.get("heatAcclimationPercentage")
     return {
         "altitude_acclimation": (
-            {"metres": int(metres), "trend": _value(block.get("altitudeTrend"))}
+            {"metres": int(metres), "trend": stats.value(block.get("altitudeTrend"))}
             if metres is not None
             else None
         ),
         "heat_acclimation": (
-            {"percent": int(percent), "trend": _value(block.get("heatTrend"))}
+            {"percent": int(percent), "trend": stats.value(block.get("heatTrend"))}
             if percent is not None
             else None
         ),
@@ -691,7 +619,7 @@ TREND_LIMITS: dict[str, tuple[float, float]] = {
 # che vale uno quando tutto e' normale non aggiunge niente.
 #
 # Tutto il resto del pannello Load, le tre intensita' comprese, ha la fascia
-# di `_band`: la media dei giorni della finestra piu' e meno uno scarto tipo,
+# di `stats.band`: la media dei giorni della finestra piu' e meno uno scarto tipo,
 # come gli altri pannelli e come le barre della card Load (`_load_bands`).
 # Il bersaglio di Garmin non si disegna piu' da nessuna delle due parti.
 TREND_NO_BAND = ("acwr",)
@@ -711,7 +639,7 @@ def _trend_points(window: pd.Series, digits: int) -> list[dict[str, Any]]:
     una retta fra due punti lontani mesi (il buco fra dicembre 2024 e agosto
     2026 si attraversa tutto con il cursore a 365 giorni)."""
     return [
-        {"day": stamp.date().isoformat(), "value": _value(value, digits)}
+        {"day": stamp.date().isoformat(), "value": stats.value(value, digits)}
         for stamp, value in window.items()
     ]
 
@@ -740,7 +668,7 @@ def _training_daily(activities: pd.DataFrame, start: date, end: date) -> pd.Data
 def _trend_training(activities: pd.DataFrame, start: date, end: date) -> dict[str, Any]:
     """Il pannello Training: minuti per intensita' e chilometri, per giorno.
 
-    Qui non c'e' la fascia di `_band`, per lo stesso motivo per cui un giorno di
+    Qui non c'e' la fascia di `stats.band`, per lo stesso motivo per cui un giorno di
     riposo e' zero: fra i giorni a zero la media e lo scarto tipo direbbero
     poco."""
     daily = _training_daily(activities, start, end)
@@ -773,13 +701,13 @@ def trend_data(
     pannello, con la fascia di ognuna.
 
     E' la stessa finestra delle card del Report, solo disegnata invece che
-    raccontata: `_window` e `_band` sono quelle, non copie. `_window` conta
+    raccontata: `stats.window` e `stats.band` sono quelle, non copie. `stats.window` conta
     all'indietro da un estremo escluso, quindi si chiede il giorno dopo
     `end`; l'ampiezza la controlla chi chiama (l'API rifiuta fuori da
     `TREND_MIN_DAYS`-`TREND_MAX_DAYS`).
 
     La fascia segue la finestra, perche' segue la serie su cui e' calcolata:
-    sotto `MIN_BAND_DAYS` giorni misurati `_band` da' `None` e la banda non
+    sotto `MIN_BAND_DAYS` giorni misurati `stats.band` da' `None` e la banda non
     si disegna."""
     if activities is None:
         activities = list_activities(data_dir)
@@ -791,7 +719,7 @@ def trend_data(
     def _trend_band(column: str, window: pd.Series, digits: int) -> dict[str, Any] | None:
         if column in TREND_NO_BAND:
             return None
-        return _band(window, TREND_LIMITS.get(column, TREND_FLOOR), digits)
+        return stats.band(window, TREND_LIMITS.get(column, TREND_FLOOR), digits)
 
     def _series(column: str, label: str, unit: str | None, digits: int) -> dict[str, Any]:
         """Una serie del pannello: i punti e la fascia, dalla **stessa**
@@ -800,7 +728,7 @@ def trend_data(
         Prima la finestra si calcolava due volte con gli stessi argomenti,
         una per i punti e una per la fascia: mezzo millisecondo per serie,
         ventitre serie, a ogni richiesta dei grafici."""
-        window = _window(health, column, end + timedelta(days=1), span)
+        window = stats.window(health, column, end + timedelta(days=1), span)
         return {
             "key": column,
             "label": label,
@@ -957,10 +885,10 @@ def _recent(activities: pd.DataFrame, day: date, data_dir: Path) -> dict[str, An
             {
                 "date": a["start_time"].date().isoformat(),
                 "sport": a["sport"],
-                "distance_km": _value(a["total_distance_km"], 1) if has_distance(a["sport"]) else None,
-                "duration_min": _value(a["total_time_min"], 0),
-                "aerobic_te": _value(a["aerobic_te"], 1),
-                "anaerobic_te": _value(a["anaerobic_te"], 1),
+                "distance_km": stats.value(a["total_distance_km"], 1),
+                "duration_min": stats.value(a["total_time_min"], 0),
+                "aerobic_te": stats.value(a["aerobic_te"], 1),
+                "anaerobic_te": stats.value(a["anaerobic_te"], 1),
             }
             for _, a in listed.iterrows()
         ],
@@ -1032,7 +960,7 @@ def build_daily_data(
 #    media.
 #
 # 2. **La fascia e' di ogni punto, non della finestra.** Nel Trend della Day
-#    `_band` da' una fascia sola per tutta la finestra, e si disegna come due
+#    `stats.band` da' una fascia sola per tutta la finestra, e si disegna come due
 #    rettangoli larghi quanto il grafico. Qui il disegno e' **una carta di
 #    controllo**: la settimana e' il sottogruppo, la riga tratteggiata e' la
 #    linea centrale (x-bar-bar, la media delle medie settimanali), e la fascia
@@ -1061,7 +989,7 @@ TREND_DEFAULT_WEEKS = BAND_WEEKS
 # **regolare** la farebbe sembrare una misura come le altre.
 MIN_WEEK_DAYS = 3
 
-# I decimali in piu' che si tengono sui bordi della fascia. `_band` arrotonda
+# I decimali in piu' che si tengono sui bordi della fascia. `stats.band` arrotonda
 # ai decimali della misura, e sullo scarto tipo dei 28 giorni va bene perche'
 # e' grande; un **errore standard** e' radice di sette volte piu' piccolo e
 # cade sotto il passo dell'arrotondamento. Misurato sul VO2max, che di
@@ -1117,20 +1045,20 @@ def _week_trend_points(
     la linea si spezza nel buco, invece di unire i due estremi di un vuoto che
     non e' mai stato misurato."""
     limits = TREND_LIMITS.get(column, TREND_FLOOR)
-    stats = _week_stats(health, column, first, weeks)
+    per_week = _week_stats(health, column, first, weeks)
     # Lo scarto tipo e' **uno solo per la finestra**, e viene dalla varianza
     # media delle settimane; per ogni settimana si divide per la radice dei
     # suoi giorni. `mean()` salta le settimane senza varianza (quelle con un
     # giorno solo o nessuno); se non ne resta nessuna viene `NaN`, e li'
-    # `_band_edges` non disegna niente.
-    scarto = math.sqrt(stats["var"].mean()) if stats["var"].notna().any() else float("nan")
+    # `stats.band_edges` non disegna niente.
+    scarto = math.sqrt(per_week["var"].mean()) if per_week["var"].notna().any() else float("nan")
     # x-bar-bar: la media delle medie settimanali, non quella di tutti i giorni
     # messi in fila. Sono diverse quando le settimane hanno un numero di giorni
     # diverso, e quella giusta per una carta di controllo e' la prima: ogni
     # settimana e' un'osservazione, e pesa una.
-    centro = stats["mean"].mean()
+    centro = per_week["mean"].mean()
     points = []
-    for stamp, row in stats.iterrows():
+    for stamp, row in per_week.iterrows():
         monday = stamp.date()
         giorni = 0 if pd.isna(row["days"]) else int(row["days"])
         sterr = scarto / math.sqrt(giorni) if giorni else float("nan")
@@ -1138,16 +1066,16 @@ def _week_trend_points(
             {
                 "monday": monday.isoformat(),
                 "week": monday.isocalendar()[1],
-                "value": _value(row["mean"], digits),
+                "value": stats.value(row["mean"], digits),
                 "days": giorni,
                 "band": (
-                    _band_edges(centro, sterr, limits, digits + BAND_DIGITS)
+                    stats.band_edges(centro, sterr, limits, digits + BAND_DIGITS)
                     if banda and giorni >= MIN_WEEK_DAYS
                     else None
                 ),
             }
         )
-    return points, (_value(centro, digits + BAND_DIGITS) if banda else None)
+    return points, (stats.value(centro, digits + BAND_DIGITS) if banda else None)
 
 
 def _week_trend_series(
@@ -1197,7 +1125,7 @@ def _week_trend_training(
                     {
                         "monday": stamp.date().isoformat(),
                         "week": stamp.date().isocalendar()[1],
-                        "value": _value(somme[column].loc[stamp], digits),
+                        "value": stats.value(somme[column].loc[stamp], digits),
                         "days": int(giorni.loc[stamp]),
                         "band": None,
                     }

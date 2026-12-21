@@ -32,9 +32,9 @@ from training.api.plans import load_plans, load_week_plan, planned_weeks
 from training.interface.grade import rolling_mean, sample_seconds
 
 # Lo sport dei tre KPI. **Solo `running`**: il tapis roulant e' uno sport a se'
-# (todo 45) e la sua distanza la stima il polso, tanto che `sports.has_distance`
-# la esclude da ogni somma del progetto. Un blocco che si misura in chilometri
-# non puo' contare chilometri che non sono stati misurati.
+# (todo 45) e la sua distanza la stima il polso. Card e totali quei chilometri
+# li mostrano (todo 107), ma qui no: un blocco si misura in chilometri su
+# strada, a un passo, e il nastro non ne ha uno.
 RUNNING = "running"
 
 # Il tratto continuo minimo che vale come "a ritmo gara", in km. Senza, ogni

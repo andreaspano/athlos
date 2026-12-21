@@ -26,7 +26,7 @@ import pandas as pd
 from training.garmin.config import DATA_DIR
 from training.interface.db import list_activities
 from training.interface.health_db import load_health_db
-from training.interface.sports import has_distance
+from training.interface import stats
 
 # Le misure di recupero di ogni mattina, in `days`. L'HRV e' sempre quella
 # della notte (`hrv_last_night`): media settimanale e stato Garmin li porta
@@ -120,27 +120,6 @@ def last_closed_monday(today: date) -> date:
     return today - timedelta(days=today.weekday() + 7)
 
 
-def _value(value: Any, digits: int = 1) -> Any:
-    """Il valore pronto per il JSON: NaN e None diventano None, i numeri
-    arrotondati, il resto (testo) com'e'.
-
-    Gli interi di numpy vanno dichiarati: `np.float64` e' un `float` per
-    Python, `np.int64` non e' un `int`, e passando di qui intatto faceva
-    fallire `json.dumps` (la potenza massima, che e' una colonna di interi)."""
-    if value is None or (isinstance(value, float) and pd.isna(value)):
-        return None
-    if isinstance(value, (int, float, np.integer)):
-        rounded = round(float(value), digits)
-        return int(rounded) if digits == 0 else rounded
-    return value
-
-
-def _mean(series: pd.Series, digits: int = 1) -> dict[str, Any]:
-    """Media e numero di giorni su cui e' fatta; `None` su zero giorni."""
-    values = series.dropna()
-    return {"mean": _value(values.mean(), digits) if len(values) else None, "days": int(len(values))}
-
-
 def _week_activities(activities: pd.DataFrame, start: date, end: date) -> pd.DataFrame:
     """Le attivita' della settimana, in ordine di inizio. Un'attivita' sta nel
     giorno in cui comincia, anche se finisce dopo mezzanotte."""
@@ -160,7 +139,6 @@ def _week_health(health: pd.DataFrame, start: date) -> pd.DataFrame:
 
 def _activity_row(row: pd.Series) -> dict[str, Any]:
     start = row["start_time"]
-    measured = has_distance(row["sport"])
     return {
         "date": start.date().isoformat(),
         "weekday": WEEKDAYS[start.weekday()],
@@ -168,40 +146,38 @@ def _activity_row(row: pd.Series) -> dict[str, Any]:
         "sport": row["sport"],
         "sub_sport": row["sub_sport"] if row["sub_sport"] not in (None, "", "generic") else None,
         "name": row["activity_name"],
-        # Niente distanza per il tapis roulant: e' una stima del polso (todo
-        # 45). Di quelle sedute restano i minuti e il battito.
-        "distance_km": _value(row["total_distance_km"], 2) if measured else None,
-        "duration_min": _value(row["total_time_min"], 0),
-        "ascent_m": _value(row["total_ascent_m"], 0),
-        "avg_hr": _value(row["avg_heart_rate"], 0),
-        "max_hr": _value(row["max_heart_rate"], 0),
+        # I chilometri del tapis roulant sono una stima del polso (todo 45),
+        # e si contano lo stesso (todo 107): e' il ritmo che non si ricava da
+        # quella stima, non la distanza.
+        "distance_km": stats.value(row["total_distance_km"], 2),
+        "duration_min": stats.value(row["total_time_min"], 0),
+        "ascent_m": stats.value(row["total_ascent_m"], 0),
+        "avg_hr": stats.value(row["avg_heart_rate"], 0),
+        "max_hr": stats.value(row["max_heart_rate"], 0),
     }
 
 
 def _training(week: pd.DataFrame, start: date, last_day: date, today: date) -> dict[str, Any]:
     """Totali della settimana. Distanza e dislivello solo per sport: sommati
-    fra sport diversi non vogliono dire niente, e per gli sport senza
-    distanza (il tapis roulant) la distanza non si somma affatto. I giorni di riposo contano
+    fra sport diversi non vogliono dire niente. Il tapis roulant somma i suoi
+    (todo 107), sotto la sua chiave, cosi' i chilometri del nastro non si
+    mescolano con quelli su strada. I giorni di riposo contano
     solo fino all'ultimo giorno passato, e oggi senza attivita' non e' ancora
     un riposo: la giornata non e' finita."""
     by_sport = {}
     for sport, group in week.groupby("sport", sort=False):
         by_sport[sport] = {
             "sessions": int(len(group)),
-            "time_min": _value(group["total_time_min"].sum(), 0),
-            "distance_km": (
-                _value(group["total_distance_km"].sum(min_count=1), 1)
-                if has_distance(sport)
-                else None
-            ),
-            "ascent_m": _value(group["total_ascent_m"].sum(min_count=1), 0),
+            "time_min": stats.value(group["total_time_min"].sum(), 0),
+            "distance_km": stats.value(group["total_distance_km"].sum(min_count=1), 1),
+            "ascent_m": stats.value(group["total_ascent_m"].sum(min_count=1), 0),
         }
     active = set(week["start_time"].dt.date) if not week.empty else set()
     elapsed = [start + timedelta(days=i) for i in range((last_day - start).days + 1)]
     rest = [WEEKDAYS[d.weekday()] for d in elapsed if d not in active and d < today]
     return {
         "sessions": int(len(week)),
-        "time_min": _value(week["total_time_min"].sum(), 0) if not week.empty else 0,
+        "time_min": stats.value(week["total_time_min"].sum(), 0) if not week.empty else 0,
         "by_sport": by_sport,
         "active_days": len(active),
         "rest_days": rest,
@@ -226,14 +202,12 @@ def _days(week: pd.DataFrame, health: pd.DataFrame, start: date, last_day: date)
                     {
                         "sport": a["sport"],
                         "name": a["activity_name"],
-                        "distance_km": (
-                            _value(a["total_distance_km"], 2) if has_distance(a["sport"]) else None
-                        ),
-                        "duration_min": _value(a["total_time_min"], 0),
+                        "distance_km": stats.value(a["total_distance_km"], 2),
+                        "duration_min": stats.value(a["total_time_min"], 0),
                     }
                     for _, a in today_acts.iterrows()
                 ],
-                "recovery": {m: _value(morning[m], 1) for m in RECOVERY_METRICS},
+                "recovery": {m: stats.value(morning[m], 1) for m in RECOVERY_METRICS},
                 "sleep_night": f"the night going into {WEEKDAYS[i]}",
             }
         )
@@ -248,7 +222,7 @@ def _load(health: pd.DataFrame, last_day: date) -> dict[str, Any] | None:
         return None
     as_of = known.index[-1]
     row = health.loc[as_of]
-    return {"as_of": as_of.date().isoformat(), **{m: _value(row[m], 2) for m in LOAD_METRICS}}
+    return {"as_of": as_of.date().isoformat(), **{m: stats.value(row[m], 2) for m in LOAD_METRICS}}
 
 
 def _vo2max(health: pd.DataFrame, start: date, end: date) -> list[dict[str, Any]]:
@@ -265,7 +239,7 @@ def _vo2max(health: pd.DataFrame, start: date, end: date) -> list[dict[str, Any]
         date.fromisoformat(d): float(v)
         for d, v in zip(measured[inside], rows.loc[inside, "vo2max"])
     }
-    return [{"date": d.isoformat(), "value": _value(v, 1)} for d, v in sorted(seen.items())]
+    return [{"date": d.isoformat(), "value": stats.value(v, 1)} for d, v in sorted(seen.items())]
 
 
 def _week_summary(
@@ -286,7 +260,7 @@ def _week_summary(
         "by_sport": training["by_sport"],
         "rest_days": len(training["rest_days"]),
         "health_days": int(week_health["sleep_hours"].notna().sum()),
-        "recovery": {m: _mean(week_health[m], 1) for m in TREND_METRICS},
+        "recovery": {m: stats.mean(week_health[m], 1) for m in TREND_METRICS},
         "load_acute": load["load_acute"] if load else None,
         "load_as_of": load["as_of"] if load else None,
         "vo2max": vo2max[-1]["value"] if vo2max else None,
@@ -317,10 +291,10 @@ def _week_stats(health: pd.DataFrame, column: str, first: date, weeks: int) -> p
     daily = health.reindex(days)[column]
     mondays = daily.index - pd.to_timedelta(daily.index.dayofweek, unit="D")
     by_week = daily.groupby(mondays)
-    stats = pd.DataFrame(
+    per_week = pd.DataFrame(
         {"mean": by_week.mean(), "days": by_week.count(), "var": by_week.var()}
     )
-    return stats.reindex(pd.date_range(first, periods=weeks, freq="7D"))
+    return per_week.reindex(pd.date_range(first, periods=weeks, freq="7D"))
 
 
 def _week_means(
@@ -357,11 +331,9 @@ def _week_measures(health: pd.DataFrame, monday: date) -> dict[str, dict[str, An
     giornaliera non direbbe niente: sette giorni oscillano molto meno di
     uno, e il valore cadrebbe quasi sempre dentro.
 
-    `_band` e' la stessa della Day, con il minimo dei valori abbassato a
-    `MIN_BAND_WEEKS`: e' importata qui dentro e non in testa al modulo
-    perche' `daily_data` importa gia' da qui, e in testa sarebbe un giro
-    chiuso."""
-    from training.interface.daily_data import _band
+    `stats.band` e' la stessa della Day, con il minimo dei valori abbassato
+    a `MIN_BAND_WEEKS`: il pavimento e' una scelta di lettura e lo porta chi
+    chiama, il disegno della fascia e' uno solo."""
 
     # Le tredici settimane — le dodici della fascia piu' questa — e le otto
     # misure, in una volta. L'ultima riga e' questa settimana, le altre
@@ -376,8 +348,8 @@ def _week_measures(health: pd.DataFrame, monday: date) -> dict[str, dict[str, An
             "card": card,
             "label": label,
             "unit": unit,
-            "value": _value(serie.iloc[-1], digits),
-            "band": _band(before, WEEK_LIMITS.get(column), digits, MIN_BAND_WEEKS),
+            "value": stats.value(serie.iloc[-1], digits),
+            "band": stats.band(before, WEEK_LIMITS.get(column), digits, MIN_BAND_WEEKS),
             "weeks": int(before.notna().sum()),
         }
     return out
@@ -423,7 +395,6 @@ def _fitness_bands(health: pd.DataFrame, monday: date) -> dict[str, dict[str, An
     della Day: qui il confronto e' fra la forma di fine settimana e quella
     delle dodici settimane che la precedono, e una fascia giornaliera
     direbbe un'altra cosa su una pagina che parla di settimane."""
-    from training.interface.daily_data import _band
 
     out: dict[str, dict[str, Any] | None] = {}
     for column, digits in FITNESS_SCORES:
@@ -440,7 +411,7 @@ def _fitness_bands(health: pd.DataFrame, monday: date) -> dict[str, dict[str, An
             ],
             dtype="float64",
         )
-        out[FITNESS_KEYS[column]] = _band(before, None, digits, MIN_BAND_WEEKS)
+        out[FITNESS_KEYS[column]] = stats.band(before, None, digits, MIN_BAND_WEEKS)
     return out
 
 
@@ -526,7 +497,6 @@ def _week_load(
     domenica e' esattamente la settimana, e per questo resta. La fascia
     prende il carico di ognuna delle dodici settimane prima, allo stesso
     modo — la domenica di ognuna."""
-    from training.interface.daily_data import _band
 
     load = _load(week_health, last_day)
     if not load:
@@ -538,7 +508,7 @@ def _week_load(
         before = _load(_week_health(health, start), start + timedelta(days=6))
         history.append(before["load_acute"] if before else None)
     series = pd.Series(history, dtype="float64")
-    kept["band"] = _band(series, limits=(0, math.inf), digits=0, min_values=MIN_BAND_WEEKS)
+    kept["band"] = stats.band(series, limits=(0, math.inf), digits=0, min_values=MIN_BAND_WEEKS)
     kept["weeks"] = int(series.notna().sum())
     return kept
 
@@ -571,7 +541,6 @@ def _week_zones(activities: pd.DataFrame, monday: date) -> dict[str, Any]:
     le settimane di confronto semplicemente non avevano una soglia. Su 52
     settimane dell'ultimo anno succedeva a 21, e tutte e 21 avevano la
     fascia 0-0."""
-    from training.interface.daily_data import _band
 
     # Le tredici settimane in un filtro solo: le dodici della fascia e
     # questa. La settimana di `monday` e' l'ultima.
@@ -593,13 +562,13 @@ def _week_zones(activities: pd.DataFrame, monday: date) -> dict[str, Any]:
     for key, _column in ZONE_MINUTES:
         series = pd.Series([h[key] for h in history], dtype="float64")
         zones[key] = {
-            "minutes": _value(totals[key], 0),
+            "minutes": stats.value(totals[key], 0),
             # Il fondo della fascia si ferma a zero: due scarti tipo sotto la
             # media davano "-203 minuti", che sulla barra sarebbe una scala
             # piu' lunga del possibile (lo stesso rimedio del body battery,
             # todo 46).
             "band": (
-                _band(series, limits=(0, math.inf), digits=0, min_values=MIN_BAND_WEEKS)
+                stats.band(series, limits=(0, math.inf), digits=0, min_values=MIN_BAND_WEEKS)
                 if measured_weeks
                 else None
             ),
@@ -620,7 +589,7 @@ def _week_zones(activities: pd.DataFrame, monday: date) -> dict[str, Any]:
     # minuti misurati", che si legge come "misurati, e sono zero". Nessuna
     # misura e' `None`, come ogni altro valore di questo payload.
     measured = [totals[k] for k, _ in ZONE_MINUTES if totals[k] is not None]
-    zones["measured_min"] = _value(sum(measured), 0) if measured else None
+    zones["measured_min"] = stats.value(sum(measured), 0) if measured else None
     return zones
 
 

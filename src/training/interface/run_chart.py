@@ -25,7 +25,7 @@ from training.interface.grade import (
     segments,
     slope_pct,
 )
-from training.interface.sports import has_distance
+from training.interface.sports import has_pace
 
 BIN_S = 30
 # Un intervallo con meno di 10 s di dati si scarta: 10 campioni a un record al
@@ -316,7 +316,7 @@ def run_analysis_chart(
     # Gli sport senza distanza (il tapis roulant, todo 45) non hanno nemmeno
     # una velocita' da disegnare: quella nei record e' la stessa stima del
     # polso che altrove non mostriamo, solo campione per campione.
-    has_speed = has_distance(sport) and (data["speed"] > 0).any()
+    has_speed = has_pace(sport) and (data["speed"] > 0).any()
     has_slope = data["slope_pct"].notna().any()
     has_equiv = data["equiv"].notna().any()
     if not (has_hr or has_speed):
@@ -820,7 +820,7 @@ def _trend_frame(strati: list[alt.Chart], label: str) -> alt.Chart:
 
 def trend_chart(series: dict, days: int, theme: str = "light", panel: str = "health") -> alt.Chart | None:
     """Una serie del Trend (todo 55): la linea giorno per giorno, con la
-    fascia di `_band` come sfondo.
+    fascia di `stats.band` come sfondo.
 
     Un grafico **per serie** e non per pannello: dentro un pannello le misure
     non hanno la stessa unita' (il VO2max sta a 42, il punteggio di resistenza

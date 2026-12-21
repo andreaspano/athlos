@@ -111,12 +111,14 @@ const LAPS_HELP =
  * i recuperi, il defaticamento. I nomi delle righe li da' l'API, cosi' il
  * testo del report chiama le stesse cose con le stesse parole.
  *
- * Senza distanza (il tapis roulant) le colonne dei chilometri e del ritmo
- * spariscono invece di mostrare trattini: li' la distanza la indovina il
- * polso, e l'API non la manda. */
+ * Le colonne che l'API non manda spariscono invece di mostrare trattini, e
+ * dal todo 107 le due si muovono separate: sul tapis roulant i chilometri di
+ * ogni pezzo ci sono (stimati dal polso, come il totale sulla card) e il
+ * ritmo no, che e' quella stessa stima divisa per il tempo. */
 function LapTable({ laps }: { laps: Lap[] }) {
   if (laps.length === 0) return null;
   const measured = laps.some((lap) => lap.distance_m != null);
+  const paced = laps.some((lap) => lap.pace_s_per_km != null);
   return (
     <div className="laps" title={LAPS_HELP}>
       <div className="stat-label">How the session was run, lap by lap</div>
@@ -127,7 +129,7 @@ function LapTable({ laps }: { laps: Lap[] }) {
               <th scope="col">Lap</th>
               <th scope="col">Time</th>
               {measured && <th scope="col">Distance</th>}
-              {measured && <th scope="col">Pace</th>}
+              {paced && <th scope="col">Pace</th>}
               <th scope="col">HR</th>
               <th scope="col">Max</th>
             </tr>
@@ -138,7 +140,7 @@ function LapTable({ laps }: { laps: Lap[] }) {
                 <th scope="row">{lap.label}</th>
                 <td>{lapTimeLabel(lap.time_s)}</td>
                 {measured && <td>{fixed(lap.distance_m == null ? null : lap.distance_m / 1000, 2, " km")}</td>}
-                {measured && <td>{paceLabel(lap.pace_s_per_km)}</td>}
+                {paced && <td>{paceLabel(lap.pace_s_per_km)}</td>}
                 <td>{fixed(lap.avg_hr, 0)}</td>
                 <td>{fixed(lap.max_hr, 0)}</td>
               </tr>
@@ -280,9 +282,12 @@ function ActivityView({
   const icon = sport.icon(activity.sport);
   const after = first ? context(data) : null;
   const a = detail ?? activity;
-  // Gli sport senza distanza arrivano con la distanza (e la velocita') a
-  // null dall'API: vedi `_activity_fields` in api/app.py.
+  // Gli sport senza passo (il tapis roulant) arrivano con la **velocita'** a
+  // null dall'API, la distanza no: vedi `_activity_fields` in api/app.py. Una
+  // distanza che manca davvero resta possibile — la palestra, un file senza
+  // campioni — ed e' il caso in cui al suo posto vanno le calorie.
   const measured = a.total_distance_km != null;
+  const paced = a.avg_speed_kmh != null;
   return (
     <>
       <div className="training-grid">
@@ -305,18 +310,22 @@ function ActivityView({
               </div>
             </div>
           </div>
-          {/* Senza distanza (il tapis roulant: l'API non la manda, perche' la
-              stima il polso) al suo posto vanno le calorie, e la velocita'
-              media sparisce invece di mostrare un trattino: era la stessa
-              stima, divisa per il tempo. */}
-          <div className={`stats ${measured ? "five" : "four"}`}>
+          {/* Cinque riquadri, e due di loro cambiano con quello che c'e':
+              senza distanza (la palestra) al posto dei chilometri vanno le
+              calorie, e senza passo (il tapis roulant, todo 107) ci vanno al
+              posto della velocita' media — che e' la stima del polso divisa
+              per il tempo, e un trattino li' lascerebbe un buco. */}
+          <div className={`stats ${measured || paced ? "five" : "four"}`}>
             <Stat
               label={measured ? "Distance" : "Calories"}
               value={measured ? fixed(a.total_distance_km, 1, " km") : fixed(a.total_calories, 0, " kcal")}
               help={
-                measured
-                  ? "Total distance recorded by the watch, in km."
-                  : "Calories burned over the activity, as the watch counts them."
+                !measured
+                  ? "Calories burned over the activity, as the watch counts them."
+                  : paced
+                    ? "Total distance recorded by the watch, in km."
+                    : "Total distance, in km, as the watch estimates it from the wrist: on the belt " +
+                      "it is a guess, and on an incline a poor one. No pace is derived from it."
               }
             />
             <Stat
@@ -329,12 +338,20 @@ function ActivityView({
               value={a.total_ascent_m != null ? `+${a.total_ascent_m.toFixed(0)} / -${fixed(a.total_descent_m, 0)} m` : "-"}
               help="Total ascent and descent recorded by the watch, in metres."
             />
-            {measured && (
+            {paced ? (
               <Stat
                 label="Average speed"
                 value={fixed(a.avg_speed_kmh, 1, " km/h")}
                 help="Average speed, over moving time (the duration is elapsed time, stops included)."
               />
+            ) : (
+              measured && (
+                <Stat
+                  label="Calories"
+                  value={fixed(a.total_calories, 0, " kcal")}
+                  help="Calories burned over the activity, as the watch counts them."
+                />
+              )
             )}
             <Stat
               label="Average heart rate"
