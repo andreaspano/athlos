@@ -772,13 +772,6 @@ in `api/sections.py` e la dipendenza `Wants=ollama.service` del giro del
 mattino. Un backfill di quei giorni li scrive ora con Claude come tutti gli
 altri, senza piu' cercare di riprodurre quello che aveva scritto llama.
 
-Com'e' andata — come si misura la distanza da Claude senza chiedere che il
-testo gli somigli, che cosa Claude scrive quando scrive il prompt di un
-modello da otto miliardi di parametri, e perche' il soffitto non e' nel
-prompt — resta scritto in
-**[`docs/prompt_per_modelli_piccoli.md`](docs/prompt_per_modelli_piccoli.md)**,
-anche se il codice che quel confronto misurava non c'e' piu'.
-
 Lo stesso lavoro si fa da terminale, senza l'API:
 
 ```bash
