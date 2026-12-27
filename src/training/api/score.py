@@ -184,21 +184,22 @@ def _score_fitness(fitness: dict | None) -> list[int | None]:
 
 
 def daily_scores(payload: dict) -> dict[str, Verdict | None]:
-    """Le facce del giorno, dal payload che riceve la pagina."""
+    """Le facce del giorno, dal payload che riceve la pagina.
+
+    Health e Recovery leggono la card da `morning[...]["card"]`
+    (`daily_data.MORNING_METRICS`), come gia' fa `weekly_scores` per la
+    settimana: non ridicono qui l'elenco delle quattro misure di ognuna."""
     morning = payload.get("morning") or {}
-    health = [
-        _measure(morning, key)
-        for key in ("resting_hr", "hrv_last_night", "resp_sleep", "stress_avg_yesterday")
-    ]
-    recovery = [
-        _measure(morning, key)
-        for key in (
-            "readiness",
-            "sleep_hours",
-            "body_battery_morning",
-            "body_battery_low_yesterday",
-        )
-    ]
+
+    def by_card(card: str) -> list[int | None]:
+        return [
+            _measure(morning, key)
+            for key, m in morning.items()
+            if isinstance(m, dict) and m.get("card") == card
+        ]
+
+    health = by_card("health")
+    recovery = by_card("recovery")
     load_now = ((payload.get("load") or {}).get("now")) or {}
     bands = ((payload.get("load") or {}).get("bands")) or {}
     load = [

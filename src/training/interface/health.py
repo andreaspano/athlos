@@ -20,12 +20,12 @@ zero. Uno zero direbbe "battito a riposo zero", che e' falso; `NaN` dice "non
 lo sappiamo", ed e' il buco che i grafici devono mostrare.
 """
 
-import json
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
 from training.garmin.config import DATA_DIR
+from training.garmin.files import read_json
 from training.garmin.health import DAILY_ENDPOINTS, LACTATE_THRESHOLD_FILE
 
 # Gli endpoint da aprire: tutti quelli che `export_daily_health` scarica.
@@ -134,20 +134,6 @@ def _stress(value: Any) -> float | None:
     ma il suo modo di dire "non lo so". Un negativo diventa None."""
     number = _number(value)
     return number if number is not None and number >= 0 else None
-
-
-def _read_json(path: Path) -> Any:
-    """Il contenuto del file, o None se manca o non e' JSON valido.
-
-    Un file troncato (scaricamento interrotto con Ctrl+C, che il backfill
-    permette) non deve far cadere la pagina intera."""
-    if not path.exists():
-        return None
-    try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, json.JSONDecodeError):
-        return None
 
 
 def _when(entry: dict) -> datetime:
@@ -325,7 +311,7 @@ def _day_paths(health_dir: Path, day: str) -> dict[str, Path]:
 
 def _day_row(health_dir: Path, day: str) -> dict[str, Any]:
     """Una riga: tutte le grandezze di un giorno, lette dagli undici file."""
-    payloads = {name: _read_json(path) for name, path in _day_paths(health_dir, day).items()}
+    payloads = {name: read_json(path) for name, path in _day_paths(health_dir, day).items()}
 
     sleep_seconds = _number(_dig(payloads["sleep"], "dailySleepDTO", "sleepTimeSeconds"))
     vo2max, vo2max_date = _vo2max(payloads["training_status"])
@@ -387,7 +373,7 @@ def load_lactate_threshold(data_dir: Path = DATA_DIR) -> dict[str, Any] | None:
     m/s, cioe' 10.0 km/h, 6:00/km, che sta fra le corse facili (8-9 km/h a
     130-140 bpm) e le ripetute (10-11 km/h a 147-148). Non e' una misura del
     giorno: e' la soglia in vigore dal giorno `as_of` in poi."""
-    entry = _dig(_read_json(Path(data_dir) / "health" / LACTATE_THRESHOLD_FILE), "speed_and_heart_rate")
+    entry = _dig(read_json(Path(data_dir) / "health" / LACTATE_THRESHOLD_FILE), "speed_and_heart_rate")
     heart_rate = _number(_dig(entry, "heartRate"))
     speed = _number(_dig(entry, "speed"))
     when = _text(_dig(entry, "calendarDate"))

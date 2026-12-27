@@ -6,7 +6,7 @@
 // settimane, e mescolarle complicherebbe tutte e due. La Day tiene la sua.
 import { useEffect, useRef } from "react";
 
-import { addDays, isoWeek, shortDayLabel } from "../format";
+import { addDays, shortDayLabel, weekNumberLabel } from "../format";
 
 // Sei settimane: un mese e mezzo, che si guarda tutto in un colpo senza
 // che la striscia diventi un muro di riquadri. Per una settimana vecchia
@@ -75,7 +75,7 @@ export function WeekPicker({
             onClick={() => onSelect(week)}
             aria-current={chosen ? "page" : undefined}
           >
-            <span className="strip-number">W{String(isoWeek(week)).padStart(2, "0")}</span>
+            <span className="strip-number">{weekNumberLabel(week)}</span>
             <span className="strip-dates">
               {shortDayLabel(week)}
               <br />

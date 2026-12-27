@@ -12,13 +12,12 @@ quali **non** ci sono.
 
 from __future__ import annotations
 
-import json
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from training.garmin.config import DATA_DIR, RENPHO_PWD, RENPHO_USR
-from training.garmin.files import write_json
+from training.garmin.files import read_json, write_json
 
 # La cartella sotto `health/`, una come quelle di Garmin: un file per giorno.
 FOLDER = "body_composition"
@@ -198,12 +197,7 @@ def _merge(found: list[dict[str, Any]], path: Path) -> list[dict[str, Any]]:
     il giorno in cui rendesse una finestra piu' corta — o un giorno in meno —
     una scrittura secca cancellerebbe dal disco delle pesate vere. I file sono
     il registro, e un registro non si accorcia da solo."""
-    old: list[dict[str, Any]] = []
-    if path.exists():
-        try:
-            old = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            old = []
+    old = read_json(path, default=[])
     by_id = {m.get("id") or m.get("measured_at"): m for m in old if isinstance(m, dict)}
     for m in found:
         by_id[m.get("id") or m.get("measured_at")] = m

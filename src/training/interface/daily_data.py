@@ -26,9 +26,10 @@ from typing import Any
 import pandas as pd
 
 from training.garmin.config import DATA_DIR
+from training.garmin.files import read_json
 from training.interface.activity_report import NUMBERS_WITHOUT_DISTANCE, activity_numbers
 from training.interface.db import list_activities, load_activity_laps, load_activity_records
-from training.interface.health import _day_paths, _dig, _read_json
+from training.interface.health import _day_paths, _dig
 from training.interface.laps import session_laps
 from training.interface.health_db import load_health_db
 from training.interface.report_text import section_icon
@@ -44,21 +45,27 @@ from training.interface.weekly_data import BAND_WEEKS, WEEKDAYS, _load, _week_st
 # che porta a D. Stress e minimo della body battery sono quelli del giorno
 # prima: la mattina di D quelli di D sono appena cominciati. Il massimo della
 # body battery di D e' invece gia' quello del risveglio.
-MORNING_METRICS: dict[str, tuple[str, int]] = {
-    "readiness": ("readiness", 0),
-    "resting_hr": ("resting_hr", 0),
-    "hrv_last_night": ("hrv_last_night", 0),
-    "hrv_weekly_avg": ("hrv_weekly_avg", 0),
-    "resp_sleep": ("resp_sleep_avg", 0),
-    "sleep_hours": ("sleep_hours", 0),
-    "sleep_score": ("sleep_score", 0),
-    "stress_avg_yesterday": ("stress_avg", -1),
+#
+# **La card e' qui e non ridetta altrove.** La terza voce dice a quale card
+# vota la misura (`None` per chi non ne ha una, letta ma non votata):
+# `score.daily_scores` la legge da qui invece di ripetere i quattro nomi di
+# Health e i quattro di Recovery a mano, come gia' fa `WEEK_MEASURES` per la
+# settimana (vedi il suo docstring).
+MORNING_METRICS: dict[str, tuple[str, int, str | None]] = {
+    "readiness": ("readiness", 0, "recovery"),
+    "resting_hr": ("resting_hr", 0, "health"),
+    "hrv_last_night": ("hrv_last_night", 0, "health"),
+    "hrv_weekly_avg": ("hrv_weekly_avg", 0, None),
+    "resp_sleep": ("resp_sleep_avg", 0, "health"),
+    "sleep_hours": ("sleep_hours", 0, "recovery"),
+    "sleep_score": ("sleep_score", 0, None),
+    "stress_avg_yesterday": ("stress_avg", -1, "health"),
     # Il valore del risveglio, non il massimo del giorno (todo 100): il
     # nome della misura dice "morning" e fino a qui leggeva la colonna
     # sbagliata.
-    "body_battery_morning": ("body_battery_wake", 0),
-    "body_battery_low_yesterday": ("body_battery_low", -1),
-    "spo2_avg": ("spo2_avg", 0),
+    "body_battery_morning": ("body_battery_wake", 0, "recovery"),
+    "body_battery_low_yesterday": ("body_battery_low", -1, "recovery"),
+    "spo2_avg": ("spo2_avg", 0, None),
 }
 
 # Le misure che vivono dentro un intervallo chiuso: punteggi e percentuali
@@ -108,7 +115,7 @@ def _morning(health: pd.DataFrame, day: date, data_dir: Path = DATA_DIR) -> dict
     la differenza dalla media a 28. Le medie sono calcolate rispetto al giorno
     da cui si legge la misura."""
     result = {}
-    for name, (column, offset) in MORNING_METRICS.items():
+    for name, (column, offset, card) in MORNING_METRICS.items():
         source = day + timedelta(days=offset)
         value = stats.value(_health_row(health, source)[column], 1)
         short = stats.mean(stats.window(health, column, source, BASELINE_SHORT), 1)
@@ -126,6 +133,7 @@ def _morning(health: pd.DataFrame, day: date, data_dir: Path = DATA_DIR) -> dict
             "avg_28d": long,
             "delta_vs_28d": delta,
             "band": stats.band(long_window, MORNING_LIMITS.get(name)),
+            "card": card,
         }
     result["hrv_status"] = stats.value(_health_row(health, day)["hrv_status"])
     result["hrv_baseline"] = _hrv_baseline(day, data_dir)
@@ -136,7 +144,7 @@ def _hrv_baseline(day: date, data_dir: Path = DATA_DIR) -> dict[str, Any] | None
     """L'intervallo "balanced" dell'HRV secondo Garmin, dal JSON di salute di
     quel giorno: `health_daily` non lo tiene. `None` se il file non c'e'."""
     path = _day_paths(Path(data_dir) / "health", day.isoformat())["hrv"]
-    baseline = _dig(_read_json(path), "hrvSummary", "baseline")
+    baseline = _dig(read_json(path), "hrvSummary", "baseline")
     if not isinstance(baseline, dict) or baseline.get("balancedLow") is None:
         return None
     return {"low": baseline.get("balancedLow"), "high": baseline.get("balancedUpper")}
@@ -486,7 +494,7 @@ def _acclimation(day: date, data_dir: Path = DATA_DIR) -> dict[str, Any]:
     due. `None` per ognuno che manchi, e per tutti i giorni prima del 2025,
     i cui file non portano affatto il blocco."""
     path = _day_paths(Path(data_dir) / "health", day.isoformat())["training_status"]
-    block = _dig(_read_json(path), "mostRecentVO2Max", "heatAltitudeAcclimation")
+    block = _dig(read_json(path), "mostRecentVO2Max", "heatAltitudeAcclimation")
     if not isinstance(block, dict):
         return {"altitude_acclimation": None, "heat_acclimation": None}
     metres = block.get("altitudeAcclimation")

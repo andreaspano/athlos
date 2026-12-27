@@ -5,7 +5,7 @@
 // diversa da quella che si sta facendo.
 import { useEffect, useRef, useState } from "react";
 
-import { addDays, isoWeek, shortDayLabel, weekMonthLabel } from "../format";
+import { addDays, shortDayLabel, weekMonthLabel, weekNumberLabel } from "../format";
 
 // Un anno di settimane: quanto basta per tornare indietro in una stagione
 // senza fare una lista infinita. Piu' lontano si arriva con le frecce.
@@ -132,9 +132,7 @@ export function WeekCalendar({
                   }}
                   aria-current={week === monday ? "page" : undefined}
                 >
-                  <span className="week-cal-number">
-                    W{String(isoWeek(week)).padStart(2, "0")}
-                  </span>
+                  <span className="week-cal-number">{weekNumberLabel(week)}</span>
                   <span className="week-cal-dates">
                     {shortDayLabel(week)} – {shortDayLabel(addDays(week, 6))}
                   </span>

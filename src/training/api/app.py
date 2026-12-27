@@ -9,7 +9,6 @@ di salute). La documentazione interattiva e' su `/docs`.
 Gli endpoint sono sincroni: i calcoli (`db`, `run_chart`, `daily_data`) sono
 codice bloccante, e FastAPI li serve su un pool di thread."""
 
-import math
 import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -22,11 +21,13 @@ from fastapi.staticfiles import StaticFiles
 
 from training.api import refresh
 from training.api.cache import (
+    daily_trend_of,
     invalidate,
     load_activities,
     load_health,
     race_pace_of,
     speed_samples_of,
+    weekly_trend_of,
 )
 from training.api.context import DIST_DIR, ICONS_DIR, REPO_ROOT, UserContext, get_user_context
 from training.api.daily import daily_payload
@@ -90,15 +91,10 @@ from training.interface.daily_data import (
     TREND_MAX_WEEKS,
     TREND_MIN_DAYS,
     TREND_MIN_WEEKS,
-    build_daily_data,
-    fitness_on,
-    trend_data,
-    week_trend_data,
 )
 from training.interface.db import _clean
 from training.interface.db import cache_state as db_cache_state
 from training.interface.db import load_activity_laps, load_activity_records
-from training.interface.health import load_lactate_threshold
 from training.interface.report_text import parse_report, section_icon
 from training.interface.run_chart import (
     EFFECTS,
@@ -404,7 +400,7 @@ def get_daily_trend(
     The window is the one the Day cards already compare against, drawn instead of told.
     It must be between 5 and 365 days wide."""
     _trend_window(start, end)
-    data = trend_data(start, end, ctx.data_dir, load_activities(ctx.data_dir), load_health(ctx.data_dir))
+    data = daily_trend_of(start, end, ctx.data_dir)
     return TrendData(**data)
 
 
@@ -426,7 +422,7 @@ def get_daily_trend_charts(
     for the GIL in the server's threads. Measured on the live archive, one Trend view went
     from 2.9 s of wall clock to about 0.8."""
     days = _trend_window(start, end)
-    data = trend_data(start, end, ctx.data_dir, load_activities(ctx.data_dir), load_health(ctx.data_dir))
+    data = daily_trend_of(start, end, ctx.data_dir)
     return [
         {"key": panel["key"], "charts": trend_panel_charts(panel, days, theme)}
         for panel in data["panels"]
@@ -540,7 +536,7 @@ def get_weekly_trend(
     _week_monday(to)
     first = to - timedelta(weeks=weeks - 1)
     return WeekTrendData(
-        **week_trend_data(first, to, ctx.data_dir, load_activities(ctx.data_dir), load_health(ctx.data_dir))
+        **weekly_trend_of(first, to, ctx.data_dir)
     )
 
 
@@ -564,7 +560,7 @@ def get_weekly_trend_charts(
     All five in one answer, for the reason given on the daily one."""
     _week_monday(to)
     first = to - timedelta(weeks=weeks - 1)
-    data = week_trend_data(first, to, ctx.data_dir, load_activities(ctx.data_dir), load_health(ctx.data_dir))
+    data = weekly_trend_of(first, to, ctx.data_dir)
     return [
         {"key": panel["key"], "charts": week_trend_panel_charts(panel, weeks, theme)}
         for panel in data["panels"]

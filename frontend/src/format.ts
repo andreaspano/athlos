@@ -214,6 +214,12 @@ export function isoWeek(day: string): number {
   return Math.round((utc(thursday) - utc(firstThursday)) / (7 * DAY_MS)) + 1;
 }
 
+/** "W43": il numero ISO con lo zero davanti, per la striscia e il calendario
+ * della settimana. */
+export function weekNumberLabel(day: string): string {
+  return `W${String(isoWeek(day)).padStart(2, "0")}`;
+}
+
 /** "Week 43 · October 2026": il numero ISO, e il mese del **giovedi**, che
  * e' la regola ISO per le settimane a cavallo di due mesi (la 5 del 2026 va
  * dal 26 gennaio al 1 febbraio ed e' di gennaio). */

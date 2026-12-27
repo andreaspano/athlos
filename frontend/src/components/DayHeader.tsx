@@ -3,7 +3,7 @@
 // settimana, e in fondo alla striscia il tasto Refresh (todo 41).
 import { useEffect, useState, type ReactNode } from "react";
 
-import { longDayLabel } from "../format";
+import { lapTimeLabel, longDayLabel } from "../format";
 import { DayNav } from "./DayNav";
 
 /** Il tempo da `started` (ora locale dell'API, sulla stessa macchina), "m:ss". */
@@ -12,7 +12,7 @@ function elapsed(started: string, now: number): string {
     0,
     Math.floor((now - new Date(started).getTime()) / 1000),
   );
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  return lapTimeLabel(seconds);
 }
 
 /** Il tasto Refresh, in fondo alla striscia: solo l'icona, senza scritta.

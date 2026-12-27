@@ -12,12 +12,14 @@ database)."""
 
 import threading
 import time
+from datetime import date
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 from training.interface.block_data import race_pace_km, speed_samples
+from training.interface.daily_data import trend_data, week_trend_data
 from training.interface.db import list_activities, load_activity_records
 from training.interface.health_db import load_health_db
 
@@ -135,6 +137,43 @@ def speed_samples_of(data_dir: Path, activity_id: int) -> tuple[np.ndarray, np.n
     return value
 
 
+# Il Trend (giorno e settimana), tenuto per la stessa finestra di
+# `_Cached` qui sopra: la pagina chiede sempre la serie e i grafici della
+# stessa finestra in due richieste separate, e senza questa cache
+# `trend_data`/`week_trend_data` rifacevano da capo le statistiche di tutti
+# i pannelli due volte per ogni apertura della vista.
+_DAILY_TREND: dict[tuple[Path, date, date], tuple[float, dict]] = {}
+_DAILY_TREND_LOCK = threading.Lock()
+_WEEKLY_TREND: dict[tuple[Path, date, date], tuple[float, dict]] = {}
+_WEEKLY_TREND_LOCK = threading.Lock()
+
+
+def daily_trend_of(start: date, end: date, data_dir: Path) -> dict:
+    """Il trend del giorno fra `start` e `end`, dalla cache."""
+    key = (Path(data_dir), start, end)
+    with _DAILY_TREND_LOCK:
+        cached = _DAILY_TREND.get(key)
+        if cached is not None and time.monotonic() - cached[0] <= ACTIVITIES_TTL_SECONDS:
+            return cached[1]
+    value = trend_data(start, end, data_dir, load_activities(data_dir), load_health(data_dir))
+    with _DAILY_TREND_LOCK:
+        _DAILY_TREND[key] = (time.monotonic(), value)
+    return value
+
+
+def weekly_trend_of(first: date, to: date, data_dir: Path) -> dict:
+    """Il trend della settimana fra `first` e `to`, dalla cache."""
+    key = (Path(data_dir), first, to)
+    with _WEEKLY_TREND_LOCK:
+        cached = _WEEKLY_TREND.get(key)
+        if cached is not None and time.monotonic() - cached[0] <= ACTIVITIES_TTL_SECONDS:
+            return cached[1]
+    value = week_trend_data(first, to, data_dir, load_activities(data_dir), load_health(data_dir))
+    with _WEEKLY_TREND_LOCK:
+        _WEEKLY_TREND[key] = (time.monotonic(), value)
+    return value
+
+
 def invalidate(data_dir: Path) -> None:
     """Dimentica attivita' e salute di una cartella dati: la prossima richiesta le
     rilegge. Dopo una scrittura (il terreno, todo 35; il tipo di corsa, todo
@@ -147,6 +186,12 @@ def invalidate(data_dir: Path) -> None:
     _ACTIVITIES.forget(data_dir)
     _HEALTH.forget(data_dir)
     root = Path(data_dir)
+    with _DAILY_TREND_LOCK:
+        for key in [k for k in _DAILY_TREND if k[0] == root]:
+            del _DAILY_TREND[key]
+    with _WEEKLY_TREND_LOCK:
+        for key in [k for k in _WEEKLY_TREND if k[0] == root]:
+            del _WEEKLY_TREND[key]
     with _RACE_PACE_LOCK:
         for key in [k for k in _RACE_PACE if k[0] == root]:
             del _RACE_PACE[key]

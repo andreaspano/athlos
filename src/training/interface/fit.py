@@ -1,9 +1,7 @@
 """Parsing dei file FIT delle attivita' (`fit/*.fit`)."""
 
 import json
-import os
 import re
-import tempfile
 from datetime import timezone
 from pathlib import Path
 
@@ -12,6 +10,7 @@ from fitparse import FitFile
 
 # LOCAL_TZ viene da `user/config.yaml`; `db.py` continua a prenderlo da qui.
 from training.garmin.config import DATA_DIR, LOCAL_TZ
+from training.garmin.files import read_json
 
 _ACTIVITY_ID_RE = re.compile(r"(\d+)_ACTIVITY\.fit$")
 _SEMICIRCLE_TO_DEGREES = 180 / 2**31
@@ -42,49 +41,14 @@ def _to_local(dt):
 
 
 def load_activity_names(data_dir: Path) -> dict:
-    return _load_json_map(Path(data_dir) / "json" / _NAMES_FILENAME)
+    return read_json(Path(data_dir) / "json" / _NAMES_FILENAME, default={})
 
 
 def load_activity_types(data_dir: Path) -> dict:
     """Il tipo attivita' secondo Garmin Connect (es. "running"), salvato da
     training.garmin.activities: serve quando il FIT non lo sa (sport
     "generic" delle attivita' registrate seguendo un percorso)."""
-    return _load_json_map(Path(data_dir) / "json" / _TYPES_FILENAME)
-
-
-def _load_json_map(path: Path) -> dict:
-    """La mappa, o vuota se il file manca o non e' JSON valido.
-
-    Un file troncato non deve far cadere la pagina: i nomi e i tipi che
-    contiene sono un aiuto (il FIT da solo non li sa), non un dato
-    indispensabile, e `make backfill_activity_names` li rifa'."""
-    if not path.exists():
-        return {}
-    try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, json.JSONDecodeError):
-        return {}
-
-
-def save_json_map(path: Path, values: dict) -> None:
-    """Scrive la mappa in `path`: un file temporaneo nella stessa cartella,
-    poi `os.replace`. Chi legge vede la versione vecchia o quella nuova, mai
-    un file a meta'. Il lock fra due scritture insieme lo mette chi chiama
-    (`terrain.py`, `run_type.py`), uno per file.
-
-    La cartella si crea se non c'e': dal todo 65 questi file stanno in
-    `json/`, e la prima correzione di una cartella dati nuova la troverebbe
-    vuota."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.stem}.", suffix=".json")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(values, f, indent=2, sort_keys=True)
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+    return read_json(Path(data_dir) / "json" / _TYPES_FILENAME, default={})
 
 
 def _semicircles_to_degrees(value: int | None) -> float | None:

@@ -1348,7 +1348,6 @@ def block_shape_chart(data: dict, theme: str = "light") -> alt.Chart:
 
     La settimana in corso non ha il punto dei chilometri fatti (`partial` in
     `block_shape_payload`): i suoi sono quelli di fin qui."""
-    palette = _PALETTES.get(theme, _PALETTES["light"])
     muted = palette_muted(theme)
     teal, indaco, arancio = _shape_colors(theme)
     weeks = data["weeks"]

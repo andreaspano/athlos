@@ -7,10 +7,7 @@ calcola in lettura e non sta in `activities.db`; le correzioni stanno in
 `activity_terrain.json` nella cartella dati, accanto a `activity_names.json`,
 perche' `db.rebuild()` cancella il database e le perderebbe."""
 
-import threading
-from pathlib import Path
-
-from training.interface.fit import _load_json_map, save_json_map
+from training.interface.activity_overrides import override_store
 from training.interface.grade import EQUIV_SPEED_SPORTS
 
 TERRAINS = ("track", "road", "gravel", "trail", "mountain")
@@ -25,7 +22,6 @@ MOUNTAIN_M_PER_KM = 60
 TRAIL_M_PER_KM = 25
 
 _TERRAIN_FILENAME = "activity_terrain.json"
-_write_lock = threading.Lock()
 
 
 def has_terrain(sport: str | None) -> bool:
@@ -68,26 +64,8 @@ def _climb_per_km(distance_km: float | None, ascent_m: float | None) -> float | 
     return ascent_m / distance_km
 
 
-def _terrain_path(data_dir: Path) -> Path:
-    return Path(data_dir) / "json" / _TERRAIN_FILENAME
-
-
-def load_terrain_overrides(data_dir: Path) -> dict[str, str]:
-    """Le correzioni di Andrea, `{"<activity_id>": "<terrain>"}`."""
-    return _load_json_map(_terrain_path(data_dir))
-
-
-def save_terrain_override(data_dir: Path, activity_id: int, terrain: str | None) -> None:
-    """Salva la correzione di un'attivita'; con `None` la toglie (si torna
-    alla stima). Scrive un file temporaneo e lo sostituisce, sotto un lock:
-    due richieste insieme non lasciano il JSON a meta'."""
-    if terrain is not None and terrain not in TERRAINS:
-        raise ValueError(f"Unknown terrain: {terrain}")
-    path = _terrain_path(data_dir)
-    with _write_lock:
-        overrides = load_terrain_overrides(data_dir)
-        if terrain is None:
-            overrides.pop(str(activity_id), None)
-        else:
-            overrides[str(activity_id)] = terrain
-        save_json_map(path, overrides)
+# Le correzioni di Andrea, `{"<activity_id>": "<terrain>"}`, e la loro
+# scrittura: con `None` la toglie (si torna alla stima).
+load_terrain_overrides, save_terrain_override = override_store(
+    _TERRAIN_FILENAME, TERRAINS, "terrain"
+)

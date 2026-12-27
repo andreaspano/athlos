@@ -9,13 +9,13 @@ chiamano i campi di Renpho.
 
 from __future__ import annotations
 
-import json
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
 
+from training.garmin.files import read_json
 from training.interface import stats
 from training.renpho.sync import FOLDER
 
@@ -109,10 +109,7 @@ def _read(path: Path) -> list[dict[str, Any]]:
     Un file storto non e' un errore da far salire fino alla pagina: la card
     dira' che non ci sono pesate, che e' la stessa risposta di una cartella
     vuota."""
-    try:
-        found = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return []
+    found = read_json(path, default=[])
     return [m for m in found if isinstance(m, dict)]
 
 

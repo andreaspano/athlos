@@ -74,6 +74,7 @@ from training.api.plans import (
     _distance_label,
     _front_matter,
     _MONTHS,
+    _read,
     _title,
     load_plans,
     week_plan_path,
@@ -328,10 +329,8 @@ def _previous_of_goal(summary_dir: Path, week: Week, say) -> Path | None:
     previous = week_plan_path(summary_dir, week.monday - timedelta(days=1))
     if previous is None:
         if week.block_week > 1:
-            say(f"              la settimana prima non c'e': questa riparte dal blocco")
+            say("              la settimana prima non c'e': questa riparte dal blocco")
         return None
-    from training.api.plans import _read
-
     meta, _ = _front_matter(_read(previous))
     belongs = _as_text(meta.get("plan"))
     if belongs is not None and belongs != week.plan:

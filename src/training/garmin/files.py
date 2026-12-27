@@ -7,8 +7,7 @@ contrario — che non si poteva condividere — e non era vero: `interface/fit.p
 importa `garmin.config` da sempre. Una giustificazione sbagliata e' il modo in
 cui un duplicato sopravvive.)
 
-Chi fa la stessa cosa altrove: `interface/fit.py:save_json_map` (con un
-temporaneo unico e il `mkdir`) e `api/plans.py:_write` per il testo, che ora
+Chi fa la stessa cosa altrove: `api/plans.py:_write` per il testo, che ora
 passa da `write_text` qui sotto.
 """
 

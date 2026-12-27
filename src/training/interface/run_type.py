@@ -7,10 +7,7 @@ lettura; le correzioni stanno in `activity_run_type.json` nella cartella
 dati, accanto a `activity_terrain.json`, perche' `db.rebuild()` cancella il
 database e le perderebbe."""
 
-import threading
-from pathlib import Path
-
-from training.interface.fit import _load_json_map, save_json_map
+from training.interface.activity_overrides import override_store
 
 RUN_TYPES = ("race", "intervals", "long", "tempo", "easy")
 
@@ -27,7 +24,6 @@ LONG_MIN = 100
 TEMPO_STEP_MIN_S = 10 * 60
 
 _RUN_TYPE_FILENAME = "activity_run_type.json"
-_write_lock = threading.Lock()
 
 
 def has_run_type(sport: str | None) -> bool:
@@ -79,26 +75,8 @@ def guess_run_type(
     return "easy"
 
 
-def _run_type_path(data_dir: Path) -> Path:
-    return Path(data_dir) / "json" / _RUN_TYPE_FILENAME
-
-
-def load_run_type_overrides(data_dir: Path) -> dict[str, str]:
-    """Le correzioni di Andrea, `{"<activity_id>": "<run_type>"}`."""
-    return _load_json_map(_run_type_path(data_dir))
-
-
-def save_run_type_override(data_dir: Path, activity_id: int, run_type: str | None) -> None:
-    """Salva la correzione di una corsa; con `None` la toglie (si torna alla
-    stima). Scrive un file temporaneo e lo sostituisce, sotto un lock: due
-    richieste insieme non lasciano il JSON a meta'."""
-    if run_type is not None and run_type not in RUN_TYPES:
-        raise ValueError(f"Unknown run type: {run_type}")
-    path = _run_type_path(data_dir)
-    with _write_lock:
-        overrides = load_run_type_overrides(data_dir)
-        if run_type is None:
-            overrides.pop(str(activity_id), None)
-        else:
-            overrides[str(activity_id)] = run_type
-        save_json_map(path, overrides)
+# Le correzioni di Andrea, `{"<activity_id>": "<run_type>"}`, e la loro
+# scrittura: con `None` la toglie (si torna alla stima).
+load_run_type_overrides, save_run_type_override = override_store(
+    _RUN_TYPE_FILENAME, RUN_TYPES, "run type"
+)
