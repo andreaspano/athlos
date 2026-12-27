@@ -31,11 +31,20 @@ import pandas as pd
 from training.api.plans import load_plans, load_week_plan, planned_weeks
 from training.interface.grade import rolling_mean, sample_seconds
 
-# Lo sport dei tre KPI. **Solo `running`**: il tapis roulant e' uno sport a se'
-# (todo 45) e la sua distanza la stima il polso. Card e totali quei chilometri
-# li mostrano (todo 107), ma qui no: un blocco si misura in chilometri su
-# strada, a un passo, e il nastro non ne ha uno.
+# Lo sport con un passo: il tapis roulant e' uno sport a se' (todo 45) e la
+# sua distanza la stima il polso, quindi da li' un'andatura non si ricava.
+# Tutto cio' che e' ritmo — i quantili della velocita', il ritmo gara, i tre
+# KPI — guarda solo questo.
 RUNNING = "running"
+
+# Gli sport che portano chilometri al blocco. Il nastro c'e': lasciarlo fuori
+# diceva che una settimana era sotto il piano quando era sopra — la settimana
+# 8 del mezzo 2.20 ha chiuso 40.4 km e il grafico ne disegnava 31.8, perche'
+# gli 8.55 km del 17 dicembre erano corsi al coperto. E' la stessa regola di
+# todo 107, "riporta i chilometri come riporti i minuti, e non ricavarne mai
+# un passo", applicata anche qui: i chilometri del nastro si sommano, la sua
+# andatura resta fuori (vedi `_week_shape`).
+KM_SPORTS = frozenset({RUNNING, "treadmill"})
 
 # Il tratto continuo minimo che vale come "a ritmo gara", in km. Senza, ogni
 # strappo in discesa dentro una corsa lenta finirebbe nel conto: la lunga del
@@ -196,10 +205,15 @@ def _planned_runs(plan: dict[str, Any]) -> list[dict[str, Any]]:
 
     Il riposo non e' una seduta da eseguire, e la bici facoltativa
     (`optional: cycling`) nemmeno: e' permessa, non richiesta. Una corsa senza
-    chilometri nel front matter non si conta: non c'e' niente da confrontare."""
+    chilometri nel front matter non si conta: non c'e' niente da confrontare.
+
+    Gli sport sono `KM_SPORTS`, gli stessi che portano chilometri al blocco:
+    se il nastro conta quando lo si corre deve contare anche quando lo si
+    prevede, altrimenti un piano che lo dichiara avrebbe l'esecuzione sopra
+    il previsto per costruzione."""
     runs = []
     for session in plan.get("sessions") or []:
-        if session.get("sport") != RUNNING:
+        if session.get("sport") not in KM_SPORTS:
             continue
         km = session.get("distance_km")
         if km is None or km <= 0:
@@ -277,13 +291,19 @@ def goal_of(plan_dir: Path, slug: str) -> dict[str, Any] | None:
 # --- Le misure di una settimana ---
 
 
-def _runs_of(activities: pd.DataFrame, monday: date) -> pd.DataFrame:
-    """Le corse di una settimana ISO, in ordine di inizio."""
+def _runs_of(
+    activities: pd.DataFrame, monday: date, sports: frozenset[str] = frozenset({RUNNING})
+) -> pd.DataFrame:
+    """Le corse di una settimana ISO, in ordine di inizio.
+
+    `sports` dice quali contano, e il default e' la sola corsa su strada:
+    chi misura un'andatura non vuole il nastro. Chi somma chilometri passa
+    `KM_SPORTS`."""
     if activities.empty:
         return activities
     day = activities["start_time"].dt.date
     week = activities[
-        (activities["sport"] == RUNNING) & (day >= monday) & (day <= monday + timedelta(days=6))
+        activities["sport"].isin(sports) & (day >= monday) & (day <= monday + timedelta(days=6))
     ]
     return week.sort_values("start_time")
 
@@ -663,13 +683,22 @@ def _week_shape(
     movimento e i cinque numeri della velocita'.
 
     I campioni delle corse si impilano e **poi** si riassumono: i quantili di
-    una settimana non sono la media dei quantili delle sue sedute."""
-    runs = _runs_of(activities, monday)
+    una settimana non sono la media dei quantili delle sue sedute.
+
+    **Due insiemi e non uno.** I chilometri e le sedute contano anche il
+    tapis roulant (`KM_SPORTS`): sono il lavoro della settimana, e il nastro
+    e' lavoro. L'andatura — i quantili e i minuti in movimento, che escono
+    dalla stessa traccia di velocita' — conta solo la corsa su strada: la
+    distanza del nastro la stima il polso e un passo da li' non si ricava
+    (todo 45). Per questo una settimana puo' avere chilometri e nessuna
+    scatola, ed e' giusto che sia cosi'."""
+    runs = _runs_of(activities, monday, KM_SPORTS)
     if runs.empty:
         return {"done_km": None, "sessions": 0, "minutes": None, "speed": None}
     distance = pd.to_numeric(runs["total_distance_km"], errors="coerce")
+    paced = runs[runs["sport"] == RUNNING]
     speeds, seconds = [], []
-    for activity_id in runs["activity_id"]:
+    for activity_id in paced["activity_id"]:
         v, w = samples(int(activity_id))
         if v.size:
             speeds.append(v)

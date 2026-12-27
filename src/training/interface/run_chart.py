@@ -1340,6 +1340,12 @@ def block_shape_chart(data: dict, theme: str = "light") -> alt.Chart:
     Le scatole stanno **dietro** alle linee: sono il fondo su cui le due linee
     corrono, non l'oggetto da leggere per primo.
 
+    Le due letture non contano gli stessi sport: la linea dei chilometri
+    somma anche il tapis roulant, le scatole no, che da una distanza stimata
+    dal polso un'andatura non si ricava (`block_data.KM_SPORTS`). Una
+    settimana corsa tutta al coperto ha quindi il suo punto sui km e nessuna
+    scatola sopra.
+
     La settimana in corso non ha il punto dei chilometri fatti (`partial` in
     `block_shape_payload`): i suoi sono quelli di fin qui."""
     palette = _PALETTES.get(theme, _PALETTES["light"])

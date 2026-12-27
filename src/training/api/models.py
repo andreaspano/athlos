@@ -1084,13 +1084,18 @@ class BlockShapeWeek(BaseModel):
     monday: Date | None = Field(description="Null for a week of the block with no file written yet.")
     phase: str | None = Field(description="base, build, specific, taper or race.")
     plan_km: float | None = Field(description="Running kilometres the week's plan asks for.")
-    done_km: float | None = Field(description="Kilometres actually run. Null for a week with no runs.")
+    done_km: float | None = Field(
+        description="Kilometres actually run, treadmill included. Null for a week with no runs."
+    )
     partial: bool = Field(
         description="True for the week in progress: its kilometres are those so far, not the "
         "week's, so the chart leaves its point out of the line."
     )
-    sessions: int = Field(description="How many runs the week carries.")
-    minutes: float | None = Field(description="Moving minutes, pauses collapsed, of those runs.")
+    sessions: int = Field(description="How many runs the week carries, treadmill included.")
+    minutes: float | None = Field(
+        description="Moving minutes, pauses collapsed. Road runs only: the figure comes from the "
+        "speed trace, which the treadmill has no usable one of."
+    )
     p5: float | None = Field(description="5th percentile of the equivalent speed, km/h.")
     q1: float | None = Field(description="First quartile.")
     median: float | None = Field(description="Median: half the moving time was run slower.")
