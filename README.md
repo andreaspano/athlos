@@ -764,42 +764,20 @@ sessione invece di sette quando si vuole ritoccare un testo. Una sezione che
 fallisce tiene il testo che aveva e le altre si riscrivono lo stesso; il
 tasto di quella sezione lo segnala.
 
-**Dal 21 novembre al 13 dicembre 2026 le quattro card del corpo non le ha
-scritte Claude** (`LOCAL_FROM` e `LOCAL_UNTIL` in `api/sections.py`; dal 14
-dicembre sono tornate agli agenti di Claude). Health, Load, Recovery e Fitness le
-scrive il modello di casa — `llama3.1:8b` su ollama — e non con una domanda
-sola: ogni sezione e' spezzata in un paragrafo per misura, i pezzi si chiedono
-insieme e **la cucitura la fa Python** (`api/ollama.py`, i prompt in
-`.ollama/agents/<sezione>_split/`). L'ordine e il numero dei paragrafi non
-sono una riga di prompt che il modello puo' saltare: sono la lista dei pezzi
-che hanno fatti da raccontare. Di Claude restano il **Summary** — che legge i
-quattro frammenti appena scritti e da' il verdetto — e il **Training** della
-sera.
+**Dal 21 novembre al 13 dicembre 2026 le quattro card del corpo le ha
+scritte un modello di casa** (`llama3.1:8b` su ollama) invece di Claude —
+`api/ollama.py`, i prompt in `.ollama/agents/<sezione>_split/`. Tolto del
+tutto (todo 106): il modulo, i prompt, la finestra `LOCAL_FROM`/`LOCAL_UNTIL`
+in `api/sections.py` e la dipendenza `Wants=ollama.service` del giro del
+mattino. Un backfill di quei giorni li scrive ora con Claude come tutti gli
+altri, senza piu' cercare di riprodurre quello che aveva scritto llama.
 
-Sono due date e non una bandiera perche' `make backfill_reports` rifa'
-giorni passati: fuori da quella finestra le quattro sezioni restano di
-Claude, dentro di llama, che e' la verita' storica.
-
-**Le quattro della settimana esistono, e non sono ancora in produzione**
-(todo 101). `w1_health_split`, `w2_load_split`, `w3_recovery_split` e
-`w4_fitness_split` sono gli stessi pezzi per la Week — un paragrafo per
-misura, i prompt in `.ollama/agents/wN_..._split/`. Il giro della domenica
-non le usa: nessuna e' in `WEEK_SECTIONS`, e i frammenti di
-`summary/02.weekly/` li scrivono ancora gli agenti di Claude.
-
-Tre differenze rispetto al giorno, che sono la ragione per cui quei prompt
-sono scritti e non tradotti: un valore e' la **media dei sette giorni**, una
-fascia e' fatta di **settimane** e non di giorni, e la Load legge i **minuti
-per zona** (`zones`) invece dei tre carichi del giorno, che sono finestre di
-ventotto giorni e nella settimana non entrano (todo 54). La Fitness e'
-l'eccezione dell'eccezione: i suoi punteggi non sono medie di niente, sono lo
-**stato di fine settimana**.
-
-**Se ollama tace, la sezione fallisce e si vede**: nessuna ricaduta su Claude,
-la card resta vuota, il giro esce 1 e scatta `athlos-alert@`. Una ricaduta
-silenziosa darebbe un report completo in cui non si sa chi ha scritto cosa,
-che e' peggio di una card che manca. Per questo il giro del mattino ha
-`Wants=ollama.service`.
+Com'e' andata — come si misura la distanza da Claude senza chiedere che il
+testo gli somigli, che cosa Claude scrive quando scrive il prompt di un
+modello da otto miliardi di parametri, e perche' il soffitto non e' nel
+prompt — resta scritto in
+**[`docs/prompt_per_modelli_piccoli.md`](docs/prompt_per_modelli_piccoli.md)**,
+anche se il codice che quel confronto misurava non c'e' piu'.
 
 Lo stesso lavoro si fa da terminale, senza l'API:
 

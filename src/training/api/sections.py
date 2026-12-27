@@ -40,16 +40,6 @@ class Section:
     # serviva solo perche' la bandiera era una stringa condivisa fra i due
     # registri.
     reads_plan: bool = False
-    # La chiave in `ollama.SECTIONS` per le sezioni che **non le scrive
-    # Claude**: le quattro card del corpo, dal giorno di `LOCAL_FROM`, le
-    # scrive il modello di casa in pezzi e questo campo dice quali.
-    #
-    # **Scritta e non costruita.** Da `key` si ricaverebbe con un
-    # `f"{key}_split"`, e sarebbe un nome che sbaglia in silenzio: una chiave
-    # che in `ollama.SECTIONS` non c'e' alzerebbe un `KeyError` alle 8:15, e
-    # una che c'e' ma e' di un'altra sezione metterebbe nella card del corpo
-    # il testo di un'altra misura senza che niente lo dica.
-    local: str | None = None
     # **I fatti che l'agente riceve** (todo 105): le chiavi del JSON del
     # periodo, con il punto per scendere di un livello (`morning.sleep_hours`).
     # Il ritaglio lo fa `refresh._slice` e va dritto nel prompt: prima ogni
@@ -57,16 +47,10 @@ class Section:
     # costo fisso di un giro (circa 8k gettoni di scrittura di cache, letti
     # con i numeri di riga dello strumento Read).
     #
-    # **Scritte per esteso, non ricavate**, per la stessa ragione di
-    # `local`: una chiave sbagliata e' una misura che l'agente da' per
-    # mancante mentre la card accanto la mostra. Vuota per chi legge i
-    # frammenti degli altri (il Summary): il suo soggetto sono le sezioni, e
-    # il suo agente dice di non andare oltre.
-    #
-    # **Non sono i ritagli del modello di casa** (`ollama.health_facts` e
-    # gli altri): quelli sono tarati per llama — aggiungono `where`, tolgono
-    # i giorni di riposo che il prompt di Claude della Load usa — e per la
-    # settimana non ce ne sono.
+    # **Scritte per esteso, non ricavate**: una chiave sbagliata e' una
+    # misura che l'agente da' per mancante mentre la card accanto la mostra.
+    # Vuota per chi legge i frammenti degli altri (il Summary): il suo
+    # soggetto sono le sezioni, e il suo agente dice di non andare oltre.
     facts: tuple[str, ...] = ()
     # **I frammenti che l'agente riceve** (todo 106): le chiavi delle sezioni
     # il cui testo gli finisce nel prompt, nell'ordine in cui le vuole
@@ -110,7 +94,7 @@ SECTIONS: tuple[Section, ...] = (
         ),
     ),
     Section(
-        "recovery", "Recovery", "03_recovery", False, local="recovery_split",
+        "recovery", "Recovery", "03_recovery", False,
         facts=(
             "day", "weekday", "alerts", "missing",
             "morning.readiness", "morning.sleep_hours",
@@ -118,7 +102,7 @@ SECTIONS: tuple[Section, ...] = (
         ),
     ),
     Section(
-        "health", "Health", "01_health", False, local="health_split",
+        "health", "Health", "01_health", False,
         facts=(
             "day", "weekday", "alerts", "missing",
             "morning.resting_hr", "morning.hrv_last_night",
@@ -126,7 +110,7 @@ SECTIONS: tuple[Section, ...] = (
         ),
     ),
     Section(
-        "load", "Load", "02_load", False, local="load_split",
+        "load", "Load", "02_load", False,
         facts=(
             "day", "weekday", "load", "missing",
             "recent.rest_days_last_7",
@@ -136,28 +120,10 @@ SECTIONS: tuple[Section, ...] = (
         ),
     ),
     Section(
-        "fitness", "Fitness", "04_fitness", False, local="fitness_split",
+        "fitness", "Fitness", "04_fitness", False,
         facts=("day", "weekday", "fitness", "missing"),
     ),
 )
-
-# **Il giorno da cui le quattro card del corpo le scrive il modello di casa**
-# e non piu' un agente di Claude.
-#
-# E' una data e non una bandiera per una ragione sola: `backfill_reports`
-# rifa' giorni passati. Senza questa riga un backfill di ottobre riscriverebbe
-# con llama card che Claude ha scritto — cambiando il report a posteriori — e
-# cancellerebbe dal disco i 104 frammenti che sono il bersaglio del banco di
-# prova. Prima di qui quelle quattro sezioni restano di Claude, che e' anche
-# la verita' storica: quelle card le ha scritte lui.
-LOCAL_FROM = date(2026, 11, 21)
-
-# **E l'ultimo giorno escluso**: dal 14 dicembre le quattro card tornano a
-# Claude (`01_health`, `02_load`, `03_recovery`, `04_fitness`), deciso il
-# 2026-12-15. Una finestra e non un `local=` tolto dalle sezioni perche'
-# vale la stessa ragione di `LOCAL_FROM`: un backfill dei giorni in mezzo
-# non deve riscrivere a posteriori le card che ha scritto llama.
-LOCAL_UNTIL = date(2026, 12, 14)
 
 # La settimana (todo 53), sulla linea del giorno dal todo 68: le quattro card
 # del corpo con il Summary che le riassume, il Training, e il Next.
@@ -269,15 +235,6 @@ assert all(
 assert all(
     set(keys) <= {s.key for s in WEEK_SECTIONS} for keys in WEEK_MOMENT_SECTIONS.values()
 )
-
-# Le sezioni che scrive il modello di casa sono tutte del giro del mattino: la
-# sera gira la Training, che e' di Claude. Che le quattro chiavi esistano
-# davvero in `ollama.SECTIONS`, e siano della sezione giusta, non lo controlla
-# nessuno: il campo e' scritto a mano, e una chiave sbagliata si vede alle
-# 8:15 come `KeyError`. Importare `ollama` qui vorrebbe dire tirarsi dietro
-# mezzo modulo per un'asserzione.
-assert {s.key for s in SECTIONS if s.local} <= set(MOMENT_SECTIONS["morning"])
-assert not any(s.local for s in WEEK_SECTIONS)
 
 # Come si dice all'agente a che punto siamo. Non e' un fatto del periodo ma
 # del giro (todo 47). Dal todo 66 ogni giro del giorno ha una sezione sola a
